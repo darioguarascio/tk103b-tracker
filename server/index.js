@@ -9,6 +9,10 @@ const PORT = process.env.PORT || 3001;
 
 app.use(express.json());
 
+app.get('/healthz', (_req, res) => {
+  res.type('text/plain').send('ok');
+});
+
 app.get('/api/health', async (_req, res) => {
   const version = process.env.APP_VERSION || 'dev';
   try {

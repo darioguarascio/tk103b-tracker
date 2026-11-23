@@ -1,6 +1,6 @@
 services:
   app:
-    image: darioguarascio/tk103b-tracker:${IMAGE_TAG:-latest}
+    image: darioguarascio/tk103b-tracker:${APP_IMAGE_TAG:-${IMAGE_TAG:-latest}}
     build: .
     container_name: tk103b.app
     ports:
@@ -9,25 +9,45 @@ services:
     environment:
       PORT: 3001
     restart: unless-stopped
+    depends_on:
+      ingest:
+        condition: service_started
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:3001/api/health"]
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3001/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
       interval: 30s
       timeout: 5s
       retries: 3
+      start_period: 15s
 
   ingest:
-    image: darioguarascio/tk103b-tracker-ingest:${IMAGE_TAG:-latest}
+    image: darioguarascio/tk103b-tracker-ingest:${INGEST_IMAGE_TAG:-${IMAGE_TAG:-latest}}
     build: ./ingest
     container_name: tk103b.ingest
     ports:
       - "${INGEST_PORT:-9000}:9000"
     env_file: .env
     restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "const s=require('net').connect(9000,'127.0.0.1'); s.on('connect',()=>{s.end();process.exit(0)}); s.on('error',()=>process.exit(1));",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
-  # One-time schema setup against your external PostGIS instance:
-  #   docker compose --profile init run --rm db-init
   db-init:
-    image: darioguarascio/tk103b-tracker:${IMAGE_TAG:-latest}
+    image: darioguarascio/tk103b-tracker:${APP_IMAGE_TAG:-${IMAGE_TAG:-latest}}
     build: .
     container_name: tk103b.db-init
     command: node scripts/init-db.js
