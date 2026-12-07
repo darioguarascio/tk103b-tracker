@@ -11,6 +11,11 @@ describe('gpsDate', () => {
   it('removes the tracker clock offset', () => {
     expect(gpsDate('2026-01-01T14:00:00Z').toISOString()).toBe('2026-01-01T12:00:00.000Z');
   });
+
+  it('keeps real UTC when the offset is zero', () => {
+    expect(gpsDate('2026-10-07T12:00:00.000Z', 0).toISOString()).toBe('2026-10-07T12:00:00.000Z');
+    expect(fmtAge('2026-10-07T11:59:00.000Z', Date.parse('2026-10-07T12:00:00.000Z'), 0)).toBe('1m 00s ago');
+  });
 });
 
 describe('fmtAge', () => {

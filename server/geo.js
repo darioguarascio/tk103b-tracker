@@ -156,7 +156,7 @@ function sessionFromPoints(points, { allowShort = false } = {}) {
   };
 }
 
-function buildSessions(points) {
+function buildSessions(points, { gapMs = SESSION_GAP_MS, allowShort = false } = {}) {
   const sorted = (points || [])
     .map(normalizePoint)
     .filter(Boolean)
@@ -167,7 +167,7 @@ function buildSessions(points) {
   let anchor = null;
 
   const flush = () => {
-    const session = sessionFromPoints(batch);
+    const session = sessionFromPoints(batch, { allowShort });
     if (session) sessions.push(session);
     batch = [];
     anchor = null;
@@ -184,7 +184,7 @@ function buildSessions(points) {
     if (!isPlausibleStep(anchor, point) && jump > 1) continue;
 
     const gap = timeMs(point) - timeMs(anchor);
-    if (gap > SESSION_GAP_MS) {
+    if (gap > gapMs) {
       flush();
       anchor = point;
       batch = [point];

@@ -10,6 +10,9 @@ services:
     env_file: .env
     environment:
       PORT: 3001
+      AIRTAGS_DIR: /airtags
+    volumes:
+      - ${AIRTAGS_HOST_DIR:-./airtags}:/airtags:ro
     restart: unless-stopped
     depends_on:
       ingest:

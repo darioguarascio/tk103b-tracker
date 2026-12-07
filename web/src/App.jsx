@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import MapView from './MapView';
 import {
+  TRACKER_CLOCK_AHEAD_MS,
   fetchJson,
   fmtAge,
   fmtDuration,
@@ -38,9 +39,11 @@ function fromInputValue(val) {
   return new Date(val).toISOString();
 }
 
-function sessionWhen(session) {
-  const start = gpsDate(session.start);
-  const end = gpsDate(session.end);
+const ITAG_SESSION_GAP_MS = 24 * 60 * 60 * 1000;
+
+function sessionWhen(session, aheadMs = TRACKER_CLOCK_AHEAD_MS) {
+  const start = gpsDate(session.start, aheadMs);
+  const end = gpsDate(session.end, aheadMs);
   if (!start || !end) return { day: '—', span: '—' };
   const day = start.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
   const clock = (d) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -57,16 +60,16 @@ function fmtLatLng(fix) {
   return `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
 }
 
-function whereNow(fix, nowMs) {
-  const at = gpsDate(fix?.gps_time);
+function whereNow(fix, nowMs, aheadMs = TRACKER_CLOCK_AHEAD_MS, kind = 'gps') {
+  const at = gpsDate(fix?.gps_time, aheadMs);
   if (!at) return { title: 'No position yet', detail: 'Waiting for the tracker' };
   const age = nowMs - at.getTime();
   const speed = Number(fix.speed) || 0;
-  const moving = speed >= 4 && age >= 0 && age < 3 * 60 * 1000;
+  const moving = kind !== 'itag' && speed >= 4 && age >= 0 && age < 3 * 60 * 1000;
   return {
     moving,
-    title: moving ? `Moving · ${Math.round(speed)} km/h` : 'Parked',
-    detail: fmtAge(fix.gps_time, nowMs),
+    title: kind === 'itag' ? 'Last sighting' : (moving ? `Moving · ${Math.round(speed)} km/h` : 'Parked'),
+    detail: fmtAge(fix.gps_time, nowMs, aheadMs),
   };
 }
 
@@ -150,24 +153,29 @@ function TripList({
   onSelect,
   mode,
   truncated,
+  clockAhead,
+  kind,
 }) {
   const listed = [...sessions].reverse();
+  const noun = kind === 'itag' ? 'sightings' : 'trips';
   return (
     <>
       <div className="trip-head">
-        <h3>{mode === 'live' ? 'Recent trips' : 'Trips'} ({listed.length})</h3>
+        <h3>{mode === 'live' ? `Recent ${noun}` : (kind === 'itag' ? 'Sightings' : 'Trips')} ({listed.length})</h3>
       </div>
       <p className="sidebar-summary">
-        {mode === 'live'
-          ? 'Each trip is a drive. A gap of about 20 minutes starts a new one.'
-          : 'Pick a trip to see where the car went.'}
+        {kind === 'itag'
+          ? 'Each track is a day of reports. A tag only updates when a nearby phone sees it.'
+          : (mode === 'live'
+            ? 'Each trip is a drive. A gap of about 20 minutes starts a new one.'
+            : 'Pick a trip to see where the car went.')}
       </p>
       {truncated && (
         <p className="sidebar-summary">This range is too large. Narrow the dates to see every trip.</p>
       )}
       <div className="event-list">
         {listed.map((session) => {
-          const when = sessionWhen(session);
+          const when = sessionWhen(session, clockAhead);
           const color = tripColor(session);
           return (
             <button
@@ -223,6 +231,10 @@ export default function App() {
   const [appVersion, setAppVersion] = useState(BUILD_VERSION);
   const loadGen = useRef(0);
   const sessionsRef = useRef([]);
+  const selectedTracker = trackers.find((t) => String(t.id) === String(trackerId));
+  const trackerKind = selectedTracker?.kind === 'itag' ? 'itag' : 'gps';
+  const clockAhead = trackerKind === 'itag' ? 0 : TRACKER_CLOCK_AHEAD_MS;
+  const sessionGap = trackerKind === 'itag' ? ITAG_SESSION_GAP_MS : undefined;
 
   useEffect(() => {
     const id = setInterval(() => setLiveTick(Date.now()), 1000);
@@ -256,15 +268,15 @@ export default function App() {
     fetchJson(`/api/range?tracker_id=${trackerId}`).then((r) => {
       if (cancelled) return;
       setDbRange(r);
-      const endReal = gpsDate(r?.max_time) || new Date();
-      const minReal = gpsDate(r?.min_time);
+      const endReal = gpsDate(r?.max_time, clockAhead) || new Date();
+      const minReal = gpsDate(r?.min_time, clockAhead);
       const { start, end } = windowRange(7, endReal.toISOString(), minReal?.toISOString());
       setFrom(toInputValue(start.toISOString()));
       setTo(toInputValue(end.toISOString()));
       setDateWindow('1w');
     }).catch(console.error);
     return () => { cancelled = true; };
-  }, [trackerId]);
+  }, [trackerId, clockAhead]);
 
   const applySessionPayload = useCallback((data, fitMode) => {
     const next = data.sessions || [];
@@ -286,8 +298,8 @@ export default function App() {
     try {
       const qs = new URLSearchParams({
         tracker_id: trackerId,
-        from: storedIso(new Date(fromInputValue(from)).getTime()),
-        to: storedIso(new Date(fromInputValue(to)).getTime()),
+        from: storedIso(new Date(fromInputValue(from)).getTime(), clockAhead),
+        to: storedIso(new Date(fromInputValue(to)).getTime(), clockAhead),
       });
       const data = await fetchJson(`/api/sessions?${qs}`);
       if (gen !== loadGen.current) return;
@@ -298,7 +310,7 @@ export default function App() {
     } finally {
       if (gen === loadGen.current) setLoading(false);
     }
-  }, [trackerId, from, to, applySessionPayload]);
+  }, [trackerId, from, to, applySessionPayload, clockAhead]);
 
   useEffect(() => {
     if (mode === 'replay') loadData();
@@ -321,7 +333,7 @@ export default function App() {
         const cutoff = Date.now() - 30 * 60 * 1000;
         const recent = pending
           .filter((p) => {
-            const at = gpsDate(p.gps_time);
+            const at = gpsDate(p.gps_time, clockAhead);
             return at && at.getTime() >= cutoff;
           })
           .slice(-200);
@@ -333,7 +345,7 @@ export default function App() {
           pending.length = 0;
         }
       } else {
-        next = rows.reduce((acc, row) => extendSessions(acc, row), next);
+        next = rows.reduce((acc, row) => extendSessions(acc, row, Date.now(), sessionGap), next);
       }
       currentSessions = next;
       sessionsRef.current = next;
@@ -356,14 +368,14 @@ export default function App() {
           const boot = await fetchJson(`/api/live/poll?tracker_id=${trackerId}&since_id=0`);
           if (cancelled || gen !== loadGen.current) return;
           cursor = boot.cursor || 0;
-          const fromIso = storedIso(Date.now() - LIVE_LOOKBACK_MS);
+          const fromIso = storedIso(Date.now() - LIVE_LOOKBACK_MS, clockAhead);
           const data = await fetchJson(
             `/api/sessions?tracker_id=${trackerId}&from=${encodeURIComponent(fromIso)}`,
           );
           if (cancelled || gen !== loadGen.current) return;
           applySessionPayload(data, 'active');
           currentSessions = data.sessions || [];
-          const latestAt = gpsDate(data.latest?.gps_time);
+          const latestAt = gpsDate(data.latest?.gps_time, clockAhead);
           const age = latestAt ? Date.now() - latestAt.getTime() : Infinity;
           setLiveFollow(Number(data.latest?.speed) >= 4 && age < 3 * 60 * 1000);
           booting = false;
@@ -387,7 +399,7 @@ export default function App() {
       cancelled = true;
       clearInterval(interval);
     };
-  }, [mode, trackerId, applySessionPayload]);
+  }, [mode, trackerId, applySessionPayload, clockAhead, sessionGap]);
 
   const selected = useMemo(
     () => sessions.find((s) => s.id === selectedSessionId) || null,
@@ -430,7 +442,7 @@ export default function App() {
   const current = mode === 'live' ? (latestFix || replayPoint) : replayPoint;
   const atEnd = replayPoints.length === 0 || frame >= replayPoints.length - 1;
   const revealUntil = mode === 'replay' && !atEnd ? replayPoint?.gps_time : null;
-  const nowPlace = whereNow(mode === 'live' ? latestFix : current, liveTick);
+  const nowPlace = whereNow(mode === 'live' ? latestFix : current, liveTick, clockAhead, trackerKind);
   const rangeLabel = DATE_WINDOWS.find((w) => w.id === dateWindow)?.label || 'Custom range';
 
   const selectSession = useCallback((id) => {
@@ -445,8 +457,8 @@ export default function App() {
   }, [sessions]);
 
   const applyDateWindow = (days, id) => {
-    const endReal = gpsDate(dbRange?.max_time) || new Date();
-    const minReal = gpsDate(dbRange?.min_time);
+    const endReal = gpsDate(dbRange?.max_time, clockAhead) || new Date();
+    const minReal = gpsDate(dbRange?.min_time, clockAhead);
     const { start, end } = windowRange(days, endReal.toISOString(), minReal?.toISOString());
     setFrom(toInputValue(start.toISOString()));
     setTo(toInputValue(end.toISOString()));
@@ -473,7 +485,7 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!alertSettings.enabled || !trackerId) return undefined;
+    if (!alertSettings.enabled || !trackerId || trackerKind === 'itag') return undefined;
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return undefined;
     let cancelled = false;
     let cursor = null;
@@ -497,7 +509,7 @@ export default function App() {
       cancelled = true;
       clearInterval(id);
     };
-  }, [alertSettings, trackerId]);
+  }, [alertSettings, trackerId, trackerKind]);
 
   const toolbarProps = {
     trackers, trackerId, setTrackerId, from, setFrom, to, setTo, setDateWindow,
@@ -512,6 +524,8 @@ export default function App() {
     onSelect: selectSession,
     mode,
     truncated,
+    clockAhead,
+    kind: trackerKind,
   };
 
   useEffect(() => {
@@ -519,7 +533,7 @@ export default function App() {
     return () => { document.body.style.overflow = ''; };
   }, [menuOpen, tripsOpen, alertsOpen]);
 
-  const selectedWhen = selected ? sessionWhen(selected) : null;
+  const selectedWhen = selected ? sessionWhen(selected, clockAhead) : null;
   const listedTrips = [...sessions].reverse();
   const tripIndex = listedTrips.findIndex((s) => s.id === selectedSessionId);
   const goTrip = (delta) => {
@@ -638,10 +652,10 @@ export default function App() {
           <div className="where-card">
             {mode === 'live' ? (
               <>
-                <p className="where-kicker">Where is the car</p>
+                <p className="where-kicker">{trackerKind === 'itag' ? 'Where is the tag' : 'Where is the car'}</p>
                 <p className={`where-answer where-${nowPlace.moving ? 'moving' : 'parked'}`}>{nowPlace.title}</p>
                 <p className="where-meta">
-                  <span className={`live-age-${latestFix ? liveUpdateFreshness(latestFix.gps_time, liveTick) : 'unknown'}`}>
+                  <span className={`live-age-${latestFix ? liveUpdateFreshness(latestFix.gps_time, liveTick, clockAhead) : 'unknown'}`}>
                     {nowPlace.detail}
                   </span>
                   {liveExtra && ` · ${liveExtra}`}
@@ -656,7 +670,7 @@ export default function App() {
                 <p className="where-meta">
                   {selected
                     ? `${selectedWhen.day} · ${fmtKm(selected.distance_km)} · ${fmtDuration(selected.duration_s)}`
-                    : 'No movement long enough to count as a trip'}
+                    : (trackerKind === 'itag' ? 'No sightings in this range' : 'No movement long enough to count as a trip')}
                 </p>
               </>
             )}
@@ -722,9 +736,9 @@ export default function App() {
             <>
               <span className="last-known-label">Last known</span>
               <strong>{fmtLatLng(latestFix)}</strong>
-              <strong>{fmtTime(latestFix.gps_time)}</strong>
-              <span className={`last-known-age live-age-${liveUpdateFreshness(latestFix.gps_time, liveTick)}`}>
-                {fmtAge(latestFix.gps_time, liveTick)}
+              <strong>{fmtTime(latestFix.gps_time, clockAhead)}</strong>
+              <span className={`last-known-age live-age-${liveUpdateFreshness(latestFix.gps_time, liveTick, clockAhead)}`}>
+                {fmtAge(latestFix.gps_time, liveTick, clockAhead)}
               </span>
             </>
           ) : (
@@ -745,7 +759,7 @@ export default function App() {
         ) : (
           <>
             {current ? (
-              <span className="stat">Time: <strong>{fmtTime(current.gps_time)}</strong></span>
+              <span className="stat">Time: <strong>{fmtTime(current.gps_time, clockAhead)}</strong></span>
             ) : (
               <span className="stat">Pick a trip to replay it</span>
             )}

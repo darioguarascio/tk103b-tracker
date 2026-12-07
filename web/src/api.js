@@ -34,19 +34,19 @@ export async function logout() {
 // The tracker clock is fixed two hours ahead of UTC, and that clock is stored as UTC.
 export const TRACKER_CLOCK_AHEAD_MS = 2 * 60 * 60 * 1000;
 
-export function gpsDate(iso) {
+export function gpsDate(iso, aheadMs = TRACKER_CLOCK_AHEAD_MS) {
   if (!iso) return null;
   const t = new Date(iso).getTime();
   if (!Number.isFinite(t)) return null;
-  return new Date(t - TRACKER_CLOCK_AHEAD_MS);
+  return new Date(t - aheadMs);
 }
 
-export function storedIso(realMs) {
-  return new Date(realMs + TRACKER_CLOCK_AHEAD_MS).toISOString();
+export function storedIso(realMs, aheadMs = TRACKER_CLOCK_AHEAD_MS) {
+  return new Date(realMs + aheadMs).toISOString();
 }
 
-export function fmtTime(iso) {
-  const d = gpsDate(iso);
+export function fmtTime(iso, aheadMs = TRACKER_CLOCK_AHEAD_MS) {
+  const d = gpsDate(iso, aheadMs);
   if (!d) return '—';
   return d.toLocaleString(undefined, {
     day: 'numeric',
@@ -74,14 +74,14 @@ export function fmtDuration(sec) {
   return rem ? `${hours} h ${rem} min` : `${hours} h`;
 }
 
-export function fmtShort(iso) {
-  const d = gpsDate(iso);
+export function fmtShort(iso, aheadMs = TRACKER_CLOCK_AHEAD_MS) {
+  const d = gpsDate(iso, aheadMs);
   if (!d) return '—';
   return d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-export function fmtAge(iso, nowMs = Date.now()) {
-  const at = gpsDate(iso);
+export function fmtAge(iso, nowMs = Date.now(), aheadMs = TRACKER_CLOCK_AHEAD_MS) {
+  const at = gpsDate(iso, aheadMs);
   if (!at) return '—';
   let sec = Math.floor((nowMs - at.getTime()) / 1000);
   if (sec < 0) sec = 0;
@@ -99,8 +99,8 @@ export function fmtRelativeAgo(iso, nowMs = Date.now()) {
   return fmtAge(iso, nowMs);
 }
 
-export function liveUpdateFreshness(iso, nowMs = Date.now()) {
-  const at = gpsDate(iso);
+export function liveUpdateFreshness(iso, nowMs = Date.now(), aheadMs = TRACKER_CLOCK_AHEAD_MS) {
+  const at = gpsDate(iso, aheadMs);
   if (!at) return 'unknown';
   const sec = (nowMs - at.getTime()) / 1000;
   if (sec < 30) return 'fresh';

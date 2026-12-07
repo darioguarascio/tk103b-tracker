@@ -1,0 +1,161 @@
+const fs = require('fs/promises');
+const path = require('path');
+const { buildSessions } = require('./geo');
+
+const ITAG_GAP_MS = 24 * 60 * 60 * 1000;
+
+function dataDir() {
+  return process.env.AIRTAGS_DIR || '';
+}
+
+function isItagId(id) {
+  return String(id || '').startsWith('itag:');
+}
+
+function tagIdOf(trackerId) {
+  return String(trackerId).slice('itag:'.length);
+}
+
+async function readJson(file) {
+  try {
+    return JSON.parse(await fs.readFile(file, 'utf8'));
+  } catch (err) {
+    if (err.code === 'ENOENT') return null;
+    throw err;
+  }
+}
+
+function displayName(tag, names) {
+  const tail = String(tag.id || '').split('-').pop() || '';
+  const key = tail.slice(0, 8).toUpperCase();
+  return names?.[key] || tag.name || key || 'AirTag';
+}
+
+function pointAt(ms, lat, lng) {
+  return {
+    id: ms,
+    gps_time: new Date(ms).toISOString(),
+    lat: Number(lat),
+    lng: Number(lng),
+    type: 'tracker',
+    speed: 0,
+    angle: 0,
+  };
+}
+
+function pointsFor(tag, historyTag) {
+  const points = [];
+  const seen = new Set();
+  const push = (ms, lat, lng) => {
+    if (!Number.isFinite(ms) || lat == null || lng == null || seen.has(ms)) return;
+    const latN = Number(lat);
+    const lngN = Number(lng);
+    if (!Number.isFinite(latN) || !Number.isFinite(lngN)) return;
+    seen.add(ms);
+    points.push(pointAt(ms, latN, lngN));
+  };
+  for (const entry of historyTag?.entries || []) {
+    push(Date.parse(entry.recordedAt), entry.latitude, entry.longitude);
+  }
+  if (tag) push(Date.parse(tag.lastUpdate), tag.latitude, tag.longitude);
+  points.sort((a, b) => a.id - b.id);
+  return points;
+}
+
+async function loadStore() {
+  const dir = dataDir();
+  if (!dir) return null;
+  const [cache, history, names] = await Promise.all([
+    readJson(path.join(dir, 'airtags.cache.json')),
+    readJson(path.join(dir, 'airtags.history.json')),
+    readJson(path.join(dir, 'airtags.names.json')),
+  ]);
+  return {
+    tags: cache?.tags || [],
+    history: history?.tags || {},
+    names: names || {},
+  };
+}
+
+async function pointsForTracker(trackerId) {
+  const store = await loadStore();
+  if (!store) return [];
+  const id = tagIdOf(trackerId);
+  const tag = store.tags.find((item) => item.id === id) || null;
+  return pointsFor(tag, store.history[id]);
+}
+
+async function listTrackers() {
+  const store = await loadStore();
+  if (!store) return [];
+  const ids = new Set([
+    ...store.tags.map((tag) => tag.id),
+    ...Object.keys(store.history),
+  ]);
+  const trackers = [];
+  for (const id of ids) {
+    const tag = store.tags.find((item) => item.id === id) || { id, name: id };
+    const points = pointsFor(tag, store.history[id]);
+    const last = points[points.length - 1] || null;
+    trackers.push({
+      id: `itag:${id}`,
+      imei: null,
+      label: displayName(tag, store.names),
+      kind: 'itag',
+      updated_at: last?.gps_time || null,
+      last_seen: last?.gps_time || null,
+      lat: last?.lat ?? null,
+      lng: last?.lng ?? null,
+      last_type: 'tracker',
+      last_speed: 0,
+      last_angle: 0,
+    });
+  }
+  trackers.sort((a, b) => String(a.label).localeCompare(String(b.label)));
+  return trackers;
+}
+
+function inWindow(point, from, to) {
+  if (from && point.id < Date.parse(from)) return false;
+  if (to && point.id > Date.parse(to)) return false;
+  return true;
+}
+
+async function sessions(trackerId, from, to) {
+  const points = await pointsForTracker(trackerId);
+  const rows = points.filter((point) => inWindow(point, from, to));
+  return {
+    sessions: buildSessions(rows, { gapMs: ITAG_GAP_MS, allowShort: true }),
+    latest: points[points.length - 1] || null,
+    truncated: false,
+  };
+}
+
+async function range(trackerId) {
+  const points = await pointsForTracker(trackerId);
+  if (!points.length) return { min_time: null, max_time: null, total: 0 };
+  return {
+    min_time: points[0].gps_time,
+    max_time: points[points.length - 1].gps_time,
+    total: points.length,
+  };
+}
+
+async function poll(trackerId, sinceId) {
+  const points = await pointsForTracker(trackerId);
+  const maxId = points.length ? points[points.length - 1].id : 0;
+  if (!sinceId) return { cursor: maxId, rows: [] };
+  const rows = points.filter((point) => point.id > sinceId).slice(0, 100);
+  return { cursor: rows.length ? rows[rows.length - 1].id : sinceId, rows };
+}
+
+module.exports = {
+  ITAG_GAP_MS,
+  isItagId,
+  displayName,
+  pointsFor,
+  listTrackers,
+  sessions,
+  range,
+  poll,
+};

@@ -1,6 +1,7 @@
 const express = require('express');
 const { query } = require('../db');
 const { filterPlausiblePositions, buildSessions } = require('../geo');
+const itags = require('../itags');
 
 const router = express.Router();
 
@@ -25,7 +26,13 @@ router.get('/trackers', async (_req, res) => {
     ) c ON true
     ORDER BY t.id
   `);
-  res.json(rows);
+  let tags = [];
+  try {
+    tags = await itags.listTrackers();
+  } catch (err) {
+    console.error('itags list error', err);
+  }
+  res.json([...rows.map((row) => ({ ...row, kind: 'gps' })), ...tags]);
 });
 
 router.get('/positions/latest', async (req, res) => {
@@ -126,6 +133,15 @@ router.get('/events', async (req, res) => {
 router.get('/sessions', async (req, res) => {
   const { tracker_id: trackerId, from, to } = req.query;
   if (!trackerId) return res.status(400).json({ error: 'tracker_id required' });
+  if (itags.isItagId(trackerId)) {
+    try {
+      res.json(await itags.sessions(trackerId, from, to));
+    } catch (err) {
+      console.error('itag sessions error', err);
+      res.status(500).json({ error: 'sessions failed' });
+    }
+    return;
+  }
 
   try {
     const params = [trackerId, PATH_TYPES];
@@ -207,6 +223,10 @@ router.get('/stats', async (req, res) => {
 
 router.get('/range', async (req, res) => {
   const { tracker_id, from, to } = req.query;
+  if (itags.isItagId(tracker_id)) {
+    res.json(await itags.range(tracker_id));
+    return;
+  }
   const params = [];
   const conditions = [];
 
@@ -275,6 +295,10 @@ router.get('/live/poll', async (req, res) => {
   try {
     const trackerId = req.query.tracker_id;
     const sinceId = parseInt(req.query.since_id || '0', 10);
+    if (itags.isItagId(trackerId)) {
+      res.json(await itags.poll(trackerId, sinceId));
+      return;
+    }
     if (!sinceId) {
       const cursor = await maxCarId(trackerId);
       return res.json({ cursor, rows: [] });

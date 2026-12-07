@@ -259,7 +259,7 @@ export function buildSessions(points) {
   return sessions;
 }
 
-export function extendSessions(sessions, point, nowMs = Date.now()) {
+export function extendSessions(sessions, point, nowMs = Date.now(), gapMs = SESSION_GAP_MS) {
   const sample = normalizePoint(point);
   if (!sample) return sessions;
   if (sample.type && sample.type !== 'move' && sample.type !== 'tracker') return sessions;
@@ -268,7 +268,7 @@ export function extendSessions(sessions, point, nowMs = Date.now()) {
 
   const last = sessions[sessions.length - 1];
   if (!last?.points?.length) {
-    if (nowMs - t > SESSION_GAP_MS) return sessions;
+    if (nowMs - t > gapMs) return sessions;
     const born = sessionFromPoints([sample], { allowShort: true });
     return born ? [born] : sessions;
   }
@@ -280,8 +280,8 @@ export function extendSessions(sessions, point, nowMs = Date.now()) {
   const dist = haversineKm(prev, sample);
   const gap = t - lastMove;
 
-  if (gap > SESSION_GAP_MS) {
-    if (dist < MOVE_ANCHOR_KM || nowMs - t > SESSION_GAP_MS) return sessions;
+  if (gap > gapMs) {
+    if (dist < MOVE_ANCHOR_KM || nowMs - t > gapMs) return sessions;
     const born = sessionFromPoints([sample], { allowShort: true });
     return born ? [...sessions, born] : sessions;
   }
