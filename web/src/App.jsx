@@ -448,6 +448,12 @@ export default function App() {
   }, [menuOpen, tripsOpen]);
 
   const selectedWhen = selected ? sessionWhen(selected) : null;
+  const listedTrips = [...sessions].reverse();
+  const tripIndex = listedTrips.findIndex((s) => s.id === selectedSessionId);
+  const goTrip = (delta) => {
+    const next = listedTrips[tripIndex + delta];
+    if (next) selectSession(next.id);
+  };
   const liveExtra = selected
     ? (nowPlace.moving
       ? `This trip ${fmtKm(selected.distance_km)}`
@@ -557,6 +563,37 @@ export default function App() {
       </div>
 
       <footer className={`status-bar ${mode === 'live' ? 'status-bar-live' : ''}`}>
+        {listedTrips.length > 0 && (
+          <nav className="trip-pager" aria-label="Trips">
+            <button
+              type="button"
+              onClick={() => goTrip(-1)}
+              disabled={tripIndex <= 0}
+              aria-label="Previous trip"
+            >
+              ‹ Prev
+            </button>
+            <span className="trip-pager-label">
+              {selected && (
+                <i className="session-swatch" style={{ background: tripColor(selected) }} />
+              )}
+              <span className="trip-pager-when">
+                {selectedWhen ? `${selectedWhen.day} ${selectedWhen.span}` : 'Trip'}
+              </span>
+              <span className="trip-pager-count">
+                {Math.max(tripIndex, 0) + 1} / {listedTrips.length}
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => goTrip(1)}
+              disabled={tripIndex < 0 || tripIndex >= listedTrips.length - 1}
+              aria-label="Next trip"
+            >
+              Next ›
+            </button>
+          </nav>
+        )}
         <span className="last-known">
           {latestFix?.gps_time && fmtLatLng(latestFix) ? (
             <>

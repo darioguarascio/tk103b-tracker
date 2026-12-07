@@ -560,6 +560,8 @@ html, body, #root {
 }
 .last-known-label { color: var(--muted); }
 
+.trip-pager { display: none; }
+
 .app-version {
   margin-left: auto;
   flex-shrink: 0;
@@ -887,6 +889,55 @@ html, body, #root {
   .last-known {
     flex: 1 1 100%;
     order: -2;
+  }
+
+  .trip-pager {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1 1 100%;
+    order: 4;
+  }
+
+  .trip-pager button {
+    flex: 0 0 auto;
+    height: 40px;
+    padding: 0 12px;
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .trip-pager button:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+
+  .trip-pager-label {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-size: 12px;
+  }
+
+  .trip-pager-when {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .trip-pager-count {
+    flex-shrink: 0;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
   }
 
   .status-bar .stat:not(:first-child):not(:last-child) {
