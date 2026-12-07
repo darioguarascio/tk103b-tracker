@@ -140,9 +140,8 @@ export default function MapView({
       minZoom: 3,
     }).setView([45.46, 9.19], 6);
     L.control.zoom({ position: 'topright' }).addTo(map);
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png', {
-      attribution: '&copy; OpenStreetMap &copy; CARTO',
-      subdomains: 'abcd',
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap',
       maxZoom: REFERENCE_ZOOM,
       minZoom: 3,
       updateWhenIdle: true,
