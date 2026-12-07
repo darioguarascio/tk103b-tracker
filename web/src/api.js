@@ -31,9 +31,31 @@ export async function logout() {
   return request('/api/auth/logout', { method: 'POST' });
 }
 
+// The tracker clock is fixed two hours ahead of UTC, and that clock is stored as UTC.
+export const TRACKER_CLOCK_AHEAD_MS = 2 * 60 * 60 * 1000;
+
+export function gpsDate(iso) {
+  if (!iso) return null;
+  const t = new Date(iso).getTime();
+  if (!Number.isFinite(t)) return null;
+  return new Date(t - TRACKER_CLOCK_AHEAD_MS);
+}
+
+export function storedIso(realMs) {
+  return new Date(realMs + TRACKER_CLOCK_AHEAD_MS).toISOString();
+}
+
 export function fmtTime(iso) {
-  if (!iso) return '—';
-  return new Date(iso).toLocaleString();
+  const d = gpsDate(iso);
+  if (!d) return '—';
+  return d.toLocaleString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    timeZoneName: 'short',
+  });
 }
 
 export function fmtKm(km) {
@@ -53,30 +75,34 @@ export function fmtDuration(sec) {
 }
 
 export function fmtShort(iso) {
-  if (!iso) return '—';
-  const d = new Date(iso);
+  const d = gpsDate(iso);
+  if (!d) return '—';
   return d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-export function fmtRelativeAgo(iso, nowMs = Date.now()) {
-  if (!iso) return '—';
-  const diffMs = nowMs - new Date(iso).getTime();
-  if (diffMs < 0) return 'just now';
-  const sec = Math.floor(diffMs / 1000);
-  if (sec < 1) return 'just now';
+export function fmtAge(iso, nowMs = Date.now()) {
+  const at = gpsDate(iso);
+  if (!at) return '—';
+  let sec = Math.floor((nowMs - at.getTime()) / 1000);
+  if (sec < 0) sec = 0;
   if (sec < 60) return `${sec}s ago`;
   const min = Math.floor(sec / 60);
-  if (min < 60) return `${min}m ago`;
+  const rem = sec % 60;
+  if (min < 60) return `${min}m ${String(rem).padStart(2, '0')}s ago`;
   const hr = Math.floor(min / 60);
-  if (hr < 24) return `${hr}h ago`;
+  if (hr < 48) return `${hr}h ${String(min % 60).padStart(2, '0')}m ago`;
   const days = Math.floor(hr / 24);
-  if (days < 7) return `${days}d ago`;
-  return fmtShort(iso);
+  return `${days}d ${hr % 24}h ago`;
+}
+
+export function fmtRelativeAgo(iso, nowMs = Date.now()) {
+  return fmtAge(iso, nowMs);
 }
 
 export function liveUpdateFreshness(iso, nowMs = Date.now()) {
-  if (!iso) return 'unknown';
-  const sec = (nowMs - new Date(iso).getTime()) / 1000;
+  const at = gpsDate(iso);
+  if (!at) return 'unknown';
+  const sec = (nowMs - at.getTime()) / 1000;
   if (sec < 30) return 'fresh';
   if (sec < 120) return 'aging';
   return 'stale';

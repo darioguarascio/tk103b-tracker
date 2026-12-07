@@ -2,11 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import MapView from './MapView';
 import {
   fetchJson,
+  fmtAge,
   fmtDuration,
   fmtKm,
-  fmtRelativeAgo,
   fmtTime,
+  gpsDate,
   liveUpdateFreshness,
+  storedIso,
 } from './api';
 import {
   DATE_WINDOWS,
@@ -30,8 +32,9 @@ function fromInputValue(val) {
 }
 
 function sessionWhen(session) {
-  const start = new Date(session.start);
-  const end = new Date(session.end);
+  const start = gpsDate(session.start);
+  const end = gpsDate(session.end);
+  if (!start || !end) return { day: '—', span: '—' };
   const day = start.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
   const clock = (d) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const span = start.toDateString() === end.toDateString()
@@ -48,14 +51,15 @@ function fmtLatLng(fix) {
 }
 
 function whereNow(fix, nowMs) {
-  if (!fix?.gps_time) return { title: 'No position yet', detail: 'Waiting for the tracker' };
-  const age = nowMs - new Date(fix.gps_time).getTime();
+  const at = gpsDate(fix?.gps_time);
+  if (!at) return { title: 'No position yet', detail: 'Waiting for the tracker' };
+  const age = nowMs - at.getTime();
   const speed = Number(fix.speed) || 0;
   const moving = speed >= 4 && age >= 0 && age < 3 * 60 * 1000;
   return {
     moving,
     title: moving ? `Moving · ${Math.round(speed)} km/h` : 'Parked',
-    detail: `Updated ${fmtRelativeAgo(fix.gps_time, nowMs)}`,
+    detail: fmtAge(fix.gps_time, nowMs),
   };
 }
 
@@ -206,10 +210,9 @@ export default function App() {
   const sessionsRef = useRef([]);
 
   useEffect(() => {
-    if (mode !== 'live') return undefined;
     const id = setInterval(() => setLiveTick(Date.now()), 1000);
     return () => clearInterval(id);
-  }, [mode]);
+  }, []);
 
   useEffect(() => {
     try {
@@ -238,7 +241,9 @@ export default function App() {
     fetchJson(`/api/range?tracker_id=${trackerId}`).then((r) => {
       if (cancelled) return;
       setDbRange(r);
-      const { start, end } = windowRange(7, r?.max_time, r?.min_time);
+      const endReal = gpsDate(r?.max_time) || new Date();
+      const minReal = gpsDate(r?.min_time);
+      const { start, end } = windowRange(7, endReal.toISOString(), minReal?.toISOString());
       setFrom(toInputValue(start.toISOString()));
       setTo(toInputValue(end.toISOString()));
       setDateWindow('1w');
@@ -266,8 +271,8 @@ export default function App() {
     try {
       const qs = new URLSearchParams({
         tracker_id: trackerId,
-        from: fromInputValue(from),
-        to: fromInputValue(to),
+        from: storedIso(new Date(fromInputValue(from)).getTime()),
+        to: storedIso(new Date(fromInputValue(to)).getTime()),
       });
       const data = await fetchJson(`/api/sessions?${qs}`);
       if (gen !== loadGen.current) return;
@@ -300,7 +305,10 @@ export default function App() {
         pending.push(...rows);
         const cutoff = Date.now() - 30 * 60 * 1000;
         const recent = pending
-          .filter((p) => new Date(p.gps_time).getTime() >= cutoff)
+          .filter((p) => {
+            const at = gpsDate(p.gps_time);
+            return at && at.getTime() >= cutoff;
+          })
           .slice(-200);
         pending.length = 0;
         pending.push(...recent);
@@ -333,16 +341,15 @@ export default function App() {
           const boot = await fetchJson(`/api/live/poll?tracker_id=${trackerId}&since_id=0`);
           if (cancelled || gen !== loadGen.current) return;
           cursor = boot.cursor || 0;
-          const fromIso = new Date(Date.now() - LIVE_LOOKBACK_MS).toISOString();
+          const fromIso = storedIso(Date.now() - LIVE_LOOKBACK_MS);
           const data = await fetchJson(
             `/api/sessions?tracker_id=${trackerId}&from=${encodeURIComponent(fromIso)}`,
           );
           if (cancelled || gen !== loadGen.current) return;
           applySessionPayload(data, 'active');
           currentSessions = data.sessions || [];
-          const age = data.latest?.gps_time
-            ? Date.now() - new Date(data.latest.gps_time).getTime()
-            : Infinity;
+          const latestAt = gpsDate(data.latest?.gps_time);
+          const age = latestAt ? Date.now() - latestAt.getTime() : Infinity;
           setLiveFollow(Number(data.latest?.speed) >= 4 && age < 3 * 60 * 1000);
           booting = false;
           return;
@@ -423,7 +430,9 @@ export default function App() {
   }, [sessions]);
 
   const applyDateWindow = (days, id) => {
-    const { start, end } = windowRange(days, dbRange?.max_time, dbRange?.min_time);
+    const endReal = gpsDate(dbRange?.max_time) || new Date();
+    const minReal = gpsDate(dbRange?.min_time);
+    const { start, end } = windowRange(days, endReal.toISOString(), minReal?.toISOString());
     setFrom(toInputValue(start.toISOString()));
     setTo(toInputValue(end.toISOString()));
     setDateWindow(id);
@@ -599,11 +608,9 @@ export default function App() {
             <>
               <span className="last-known-label">Last known</span>
               <strong>{fmtLatLng(latestFix)}</strong>
-              <strong className={`live-age live-age-${liveUpdateFreshness(latestFix.gps_time, liveTick)}`}>
-                {fmtTime(latestFix.gps_time)}
-              </strong>
-              <span className={`live-age live-age-${liveUpdateFreshness(latestFix.gps_time, liveTick)}`}>
-                {fmtRelativeAgo(latestFix.gps_time, liveTick)}
+              <strong>{fmtTime(latestFix.gps_time)}</strong>
+              <span className={`last-known-age live-age-${liveUpdateFreshness(latestFix.gps_time, liveTick)}`}>
+                {fmtAge(latestFix.gps_time, liveTick)}
               </span>
             </>
           ) : (
@@ -613,13 +620,7 @@ export default function App() {
         {mode === 'live' ? (
           latestFix ? (
             <>
-              <span className="stat stat-live-primary">
-                {nowPlace.title}
-                {' · '}
-                <strong className={`live-age live-age-${liveUpdateFreshness(latestFix.gps_time, liveTick)}`}>
-                  {fmtRelativeAgo(latestFix.gps_time, liveTick)}
-                </strong>
-              </span>
+              <span className="stat stat-live-primary">{nowPlace.title}</span>
               <span className="stat">
                 Map: <strong>{liveFollow ? 'Following' : 'Free pan'}</strong>
               </span>

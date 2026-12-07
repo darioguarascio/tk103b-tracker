@@ -559,6 +559,16 @@ html, body, #root {
   font-variant-numeric: tabular-nums;
 }
 .last-known-label { color: var(--muted); }
+.last-known-age {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
 
 .trip-pager { display: none; }
 

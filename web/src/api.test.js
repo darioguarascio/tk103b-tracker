@@ -1,20 +1,32 @@
 import { describe, expect, it } from 'vitest';
 import {
   eventColor,
-  fmtRelativeAgo,
+  fmtAge,
+  gpsDate,
   isLiveToastType,
   liveUpdateFreshness,
 } from './api';
 
-describe('fmtRelativeAgo', () => {
+describe('gpsDate', () => {
+  it('removes the tracker clock offset', () => {
+    expect(gpsDate('2026-01-01T14:00:00Z').toISOString()).toBe('2026-01-01T12:00:00.000Z');
+  });
+});
+
+describe('fmtAge', () => {
   const now = Date.parse('2026-01-01T12:00:00Z');
 
-  it('formats seconds', () => {
-    expect(fmtRelativeAgo('2026-01-01T11:59:58Z', now)).toBe('2s ago');
+  it('counts seconds from the corrected fix time', () => {
+    expect(fmtAge('2026-01-01T13:59:58Z', now)).toBe('2s ago');
+    expect(fmtAge('2026-01-01T13:58:30Z', now)).toBe('1m 30s ago');
+  });
+
+  it('does not freeze a future tracker clock at just now', () => {
+    expect(fmtAge('2026-01-01T14:00:00Z', now)).toBe('0s ago');
   });
 
   it('handles missing value', () => {
-    expect(fmtRelativeAgo(null, now)).toBe('—');
+    expect(fmtAge(null, now)).toBe('—');
   });
 });
 
@@ -22,11 +34,11 @@ describe('liveUpdateFreshness', () => {
   const now = Date.parse('2026-01-01T12:00:00Z');
 
   it('classifies recent updates as fresh', () => {
-    expect(liveUpdateFreshness('2026-01-01T11:59:50Z', now)).toBe('fresh');
+    expect(liveUpdateFreshness('2026-01-01T13:59:50Z', now)).toBe('fresh');
   });
 
   it('classifies old updates as stale', () => {
-    expect(liveUpdateFreshness('2026-01-01T11:57:00Z', now)).toBe('stale');
+    expect(liveUpdateFreshness('2026-01-01T13:57:00Z', now)).toBe('stale');
   });
 });
 
