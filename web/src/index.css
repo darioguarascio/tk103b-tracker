@@ -542,6 +542,16 @@ html, body, #root {
 .status-bar .stat { color: var(--muted); }
 .status-bar .stat strong { color: var(--text); }
 
+.last-known {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.last-known-label { color: var(--muted); }
+
 .app-version {
   margin-left: auto;
   flex-shrink: 0;
@@ -864,6 +874,11 @@ html, body, #root {
     padding: 8px 12px;
     gap: 8px;
     font-size: 12px;
+  }
+
+  .last-known {
+    flex: 1 1 100%;
+    order: -2;
   }
 
   .status-bar .stat:not(:first-child):not(:last-child) {

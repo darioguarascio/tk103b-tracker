@@ -39,6 +39,13 @@ function sessionWhen(session) {
   return { day, span };
 }
 
+function fmtLatLng(fix) {
+  const lat = Number(fix?.lat);
+  const lng = Number(fix?.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  return `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+}
+
 function whereNow(fix, nowMs) {
   if (!fix?.gps_time) return { title: 'No position yet', detail: 'Waiting for the tracker' };
   const age = nowMs - new Date(fix.gps_time).getTime();
@@ -556,6 +563,22 @@ export default function App() {
       </div>
 
       <footer className={`status-bar ${mode === 'live' ? 'status-bar-live' : ''}`}>
+        <span className="last-known">
+          {latestFix?.gps_time && fmtLatLng(latestFix) ? (
+            <>
+              <span className="last-known-label">Last known</span>
+              <strong>{fmtLatLng(latestFix)}</strong>
+              <strong className={`live-age live-age-${liveUpdateFreshness(latestFix.gps_time, liveTick)}`}>
+                {fmtTime(latestFix.gps_time)}
+              </strong>
+              <span className={`live-age live-age-${liveUpdateFreshness(latestFix.gps_time, liveTick)}`}>
+                {fmtRelativeAgo(latestFix.gps_time, liveTick)}
+              </span>
+            </>
+          ) : (
+            <span className="last-known-label">Last known —</span>
+          )}
+        </span>
         {mode === 'live' ? (
           latestFix ? (
             <>
