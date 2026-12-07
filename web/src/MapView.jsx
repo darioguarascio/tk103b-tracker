@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { trackDirections } from './geo';
 
 const MARKER_SIZE = 24;
 const MARKER_SIZE_LIVE = 32;
@@ -65,6 +66,40 @@ function addLine(layer, points, style, onClick) {
   line.addTo(layer);
 }
 
+function arrowIcon(bearing, muted) {
+  const color = muted ? '#64748b' : '#1d4ed8';
+  return L.divIcon({
+    className: 'path-arrow',
+    html: `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" style="transform: rotate(${bearing}deg)">
+      <path d="M8 1.5 L13.5 14 L8 11 L2.5 14 Z" fill="${color}" stroke="#fff" stroke-width="1.2" stroke-linejoin="round" />
+    </svg>`,
+    iconSize: [14, 14],
+    iconAnchor: [7, 7],
+  });
+}
+
+function addDirectionArrows(layer, points, muted, max) {
+  for (const mark of trackDirections(points, max)) {
+    L.marker([mark.lat, mark.lng], {
+      icon: arrowIcon(mark.bearing, muted),
+      interactive: false,
+      keyboard: false,
+    }).addTo(layer);
+  }
+}
+
+function addEndpoint(layer, point, kind, compact) {
+  if (point?.lat == null || point?.lng == null) return;
+  const end = kind === 'end';
+  L.circleMarker([Number(point.lat), Number(point.lng)], {
+    radius: compact ? 5 : 7,
+    color: '#ffffff',
+    weight: 2,
+    fillColor: end ? '#dc2626' : '#16a34a',
+    fillOpacity: 1,
+  }).bindTooltip(end ? 'Trip end' : 'Trip start', { direction: 'top' }).addTo(layer);
+}
+
 function splitRevealed(points, revealUntil) {
   if (!revealUntil || !points?.length) return { traveled: points || [], rest: [] };
   const limit = new Date(revealUntil).getTime();
@@ -82,25 +117,22 @@ function drawSessions(layer, sessions, activeId, revealUntil, onSelect) {
   for (const session of sessions || []) {
     const active = session.id === activeId;
     const select = () => onSelect?.(session.id);
+    const points = session.points || [];
     if (!active) {
-      addLine(layer, session.points, { color: '#64748b', weight: 3, opacity: 0.55 }, select);
+      addLine(layer, points, { color: '#64748b', weight: 3, opacity: 0.55 }, select);
+      addDirectionArrows(layer, points, true, 3);
+      addEndpoint(layer, points[0], 'start', true);
+      addEndpoint(layer, points[points.length - 1], 'end', true);
       continue;
     }
 
-    const { traveled, rest } = splitRevealed(session.points, revealUntil);
+    const { traveled, rest } = splitRevealed(points, revealUntil);
     addLine(layer, rest, { color: '#64748b', weight: 3, opacity: 0.45 }, select);
     addLine(layer, traveled, { color: '#93c5fd', weight: 4, opacity: 0.95 }, select);
-
-    const start = session.points?.[0];
-    if (start?.lat != null) {
-      L.circleMarker([Number(start.lat), Number(start.lng)], {
-        radius: 6,
-        color: '#ffffff',
-        weight: 2,
-        fillColor: '#16a34a',
-        fillOpacity: 1,
-      }).bindTooltip('Trip start', { direction: 'top' }).addTo(layer);
-    }
+    addDirectionArrows(layer, rest.length > 1 ? rest : [], true, 4);
+    addDirectionArrows(layer, traveled, false, 6);
+    addEndpoint(layer, points[0], 'start', false);
+    addEndpoint(layer, points[points.length - 1], 'end', false);
   }
 }
 

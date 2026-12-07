@@ -533,7 +533,8 @@ export default function App() {
           </div>
           <div className="map-legend" aria-hidden="true">
             <span><i className="swatch swatch-start" /> Start</span>
-            <span><i className="swatch swatch-path" /> Driven</span>
+            <span><i className="swatch swatch-end" /> End</span>
+            <span><i className="swatch swatch-path" /> Direction</span>
           </div>
           <MapView
             sessions={sessions}

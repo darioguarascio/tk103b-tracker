@@ -3,9 +3,11 @@ import {
   isPlausibleStep,
   isStationaryMove,
   advancePlaybackFrame,
+  bearingDeg,
   buildSessions,
   extendSessions,
   segmentTrack,
+  trackDirections,
   windowRange,
 } from './geo';
 
@@ -125,6 +127,34 @@ describe('extendSessions', () => {
       Date.parse('2026-01-01T10:40:30Z'),
     );
     expect(next).toHaveLength(2);
+  });
+});
+
+describe('trackDirections', () => {
+  it('points arrows north along a northbound path', () => {
+    const points = [
+      move(1, '2026-01-01T10:00:00Z', 45, 9),
+      move(2, '2026-01-01T10:05:00Z', 45.01, 9),
+      move(3, '2026-01-01T10:10:00Z', 45.02, 9),
+    ];
+    const marks = trackDirections(points, 2);
+    expect(marks.length).toBe(2);
+    expect(marks[0].lat).toBeGreaterThan(45);
+    expect(marks[0].lat).toBeLessThan(marks[1].lat);
+    expect(marks[0].bearing).toBeGreaterThan(-5);
+    expect(marks[0].bearing).toBeLessThan(5);
+  });
+
+  it('returns no arrows for a single point', () => {
+    expect(trackDirections([move(1, '2026-01-01T10:00:00Z', 45, 9)], 3)).toEqual([]);
+  });
+});
+
+describe('bearingDeg', () => {
+  it('faces east when longitude increases', () => {
+    const deg = bearingDeg({ lat: 45, lng: 9 }, { lat: 45, lng: 9.01 });
+    expect(deg).toBeGreaterThan(85);
+    expect(deg).toBeLessThan(95);
   });
 });
 

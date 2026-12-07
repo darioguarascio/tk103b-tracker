@@ -18,6 +18,47 @@ function haversineKm(a, b) {
   return 2 * EARTH_RADIUS_KM * Math.asin(Math.sqrt(h));
 }
 
+export function bearingDeg(a, b) {
+  const lat1 = toRad(a.lat);
+  const lat2 = toRad(b.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const y = Math.sin(dLng) * Math.cos(lat2);
+  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
+  return (Math.atan2(y, x) * 180) / Math.PI;
+}
+
+export function trackDirections(points, count = 5) {
+  const clean = (points || []).filter((p) => p && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)));
+  if (clean.length < 2 || count < 1) return [];
+  const segs = [];
+  let total = 0;
+  for (let i = 1; i < clean.length; i++) {
+    const km = haversineKm(clean[i - 1], clean[i]);
+    if (km <= 0) continue;
+    segs.push({ a: clean[i - 1], b: clean[i], km });
+    total += km;
+  }
+  if (!segs.length || total < 0.05) return [];
+  const n = Math.min(count, segs.length);
+  const step = total / (n + 1);
+  const marks = [];
+  let acc = 0;
+  let nextAt = step;
+  for (const seg of segs) {
+    while (marks.length < n && acc + seg.km >= nextAt - 1e-9) {
+      const t = Math.min(1, Math.max(0, (nextAt - acc) / seg.km));
+      marks.push({
+        lat: Number(seg.a.lat) + (Number(seg.b.lat) - Number(seg.a.lat)) * t,
+        lng: Number(seg.a.lng) + (Number(seg.b.lng) - Number(seg.a.lng)) * t,
+        bearing: bearingDeg(seg.a, seg.b),
+      });
+      nextAt += step;
+    }
+    acc += seg.km;
+  }
+  return marks;
+}
+
 export function isStationaryMove(point) {
   if (!point || point.type !== 'move') return false;
   return Number(point.speed ?? 0) <= 0;
