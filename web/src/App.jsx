@@ -13,6 +13,7 @@ import {
   advancePlaybackFrame,
   buildSessions,
   extendSessions,
+  tripColor,
   windowRange,
 } from './geo';
 
@@ -157,14 +158,19 @@ function TripList({
       <div className="event-list">
         {listed.map((session) => {
           const when = sessionWhen(session);
+          const color = tripColor(session);
           return (
             <button
               key={session.id}
               type="button"
               className={`session-item ${selectedId === session.id ? 'selected' : ''}`}
               onClick={() => onSelect(session.id)}
+              style={{ borderLeftColor: color }}
             >
-              <span className="session-day">{when.day}</span>
+              <span className="session-day">
+                <i className="session-swatch" style={{ background: color }} />
+                {when.day}
+              </span>
               <span className="session-span">{when.span}</span>
               <span className="session-stats">{fmtKm(session.distance_km)} · {fmtDuration(session.duration_s)}</span>
             </button>
@@ -541,7 +547,7 @@ export default function App() {
           <div className="map-legend" aria-hidden="true">
             <span><i className="swatch swatch-start" /> Start</span>
             <span><i className="swatch swatch-end" /> End</span>
-            <span><i className="swatch swatch-path" /> Direction</span>
+            <span>Each color is a trip</span>
           </div>
           <MapView
             sessions={sessions}

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { trackDirections } from './geo';
+import { trackDirections, tripColor } from './geo';
 
 const MARKER_SIZE = 24;
 const MARKER_SIZE_LIVE = 32;
@@ -66,8 +66,7 @@ function addLine(layer, points, style, onClick) {
   line.addTo(layer);
 }
 
-function arrowIcon(bearing, muted) {
-  const color = muted ? '#64748b' : '#1d4ed8';
+function arrowIcon(bearing, color) {
   return L.divIcon({
     className: 'path-arrow',
     html: `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" style="transform: rotate(${bearing}deg)">
@@ -78,10 +77,10 @@ function arrowIcon(bearing, muted) {
   });
 }
 
-function addDirectionArrows(layer, points, muted, max) {
+function addDirectionArrows(layer, points, color, max) {
   for (const mark of trackDirections(points, max)) {
     L.marker([mark.lat, mark.lng], {
-      icon: arrowIcon(mark.bearing, muted),
+      icon: arrowIcon(mark.bearing, color),
       interactive: false,
       keyboard: false,
     }).addTo(layer);
@@ -116,21 +115,22 @@ function drawSessions(layer, sessions, activeId, revealUntil, onSelect) {
   layer.clearLayers();
   for (const session of sessions || []) {
     const active = session.id === activeId;
+    const color = tripColor(session);
     const select = () => onSelect?.(session.id);
     const points = session.points || [];
     if (!active) {
-      addLine(layer, points, { color: '#64748b', weight: 3, opacity: 0.55 }, select);
-      addDirectionArrows(layer, points, true, 3);
+      addLine(layer, points, { color, weight: 3, opacity: 0.75 }, select);
+      addDirectionArrows(layer, points, color, 3);
       addEndpoint(layer, points[0], 'start', true);
       addEndpoint(layer, points[points.length - 1], 'end', true);
       continue;
     }
 
     const { traveled, rest } = splitRevealed(points, revealUntil);
-    addLine(layer, rest, { color: '#64748b', weight: 3, opacity: 0.45 }, select);
-    addLine(layer, traveled, { color: '#93c5fd', weight: 4, opacity: 0.95 }, select);
-    addDirectionArrows(layer, rest.length > 1 ? rest : [], true, 4);
-    addDirectionArrows(layer, traveled, false, 6);
+    addLine(layer, rest, { color, weight: 3, opacity: 0.35 }, select);
+    addLine(layer, traveled, { color, weight: 5, opacity: 0.95 }, select);
+    addDirectionArrows(layer, rest.length > 1 ? rest : [], color, 4);
+    addDirectionArrows(layer, traveled, color, 6);
     addEndpoint(layer, points[0], 'start', false);
     addEndpoint(layer, points[points.length - 1], 'end', false);
   }

@@ -172,6 +172,32 @@ function publicPoint(point) {
   };
 }
 
+export const TRIP_COLORS = [
+  '#2563eb',
+  '#db2777',
+  '#d97706',
+  '#7c3aed',
+  '#0891b2',
+  '#65a30d',
+  '#ea580c',
+  '#4f46e5',
+  '#0d9488',
+  '#c026d3',
+  '#ca8a04',
+  '#0284c7',
+  '#be123c',
+  '#9333ea',
+  '#059669',
+  '#b45309',
+];
+
+export function tripColor(session) {
+  const id = typeof session === 'string' ? session : session?.id;
+  const start = Number(String(id ?? '').split('-')[0]);
+  const slot = Number.isFinite(start) ? Math.abs(Math.trunc(start)) : 0;
+  return TRIP_COLORS[slot % TRIP_COLORS.length];
+}
+
 export function sessionFromPoints(points, { allowShort = false } = {}) {
   const clean = points.map(normalizePoint).filter(Boolean);
   if (!clean.length) return null;

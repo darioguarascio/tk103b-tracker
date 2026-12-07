@@ -8,6 +8,7 @@ import {
   extendSessions,
   segmentTrack,
   trackDirections,
+  tripColor,
   windowRange,
 } from './geo';
 
@@ -155,6 +156,13 @@ describe('bearingDeg', () => {
     const deg = bearingDeg({ lat: 45, lng: 9 }, { lat: 45, lng: 9.01 });
     expect(deg).toBeGreaterThan(85);
     expect(deg).toBeLessThan(95);
+  });
+});
+
+describe('tripColor', () => {
+  it('keeps the same color as a trip grows and differs for the next trip', () => {
+    expect(tripColor({ id: '10-20' })).toBe(tripColor({ id: '10-40' }));
+    expect(tripColor({ id: '10-20' })).not.toBe(tripColor({ id: '11-20' }));
   });
 });
 
