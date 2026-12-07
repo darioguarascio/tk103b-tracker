@@ -134,7 +134,6 @@ function TripList({
   sessions,
   selectedId,
   onSelect,
-  onShowAll,
   mode,
   truncated,
 }) {
@@ -143,9 +142,6 @@ function TripList({
     <>
       <div className="trip-head">
         <h3>{mode === 'live' ? 'Recent trips' : 'Trips'} ({listed.length})</h3>
-        {listed.length > 1 && (
-          <button type="button" className="link-btn" onClick={onShowAll}>Show all</button>
-        )}
       </div>
       <p className="sidebar-summary">
         {mode === 'live'
@@ -275,7 +271,7 @@ export default function App() {
       });
       const data = await fetchJson(`/api/sessions?${qs}`);
       if (gen !== loadGen.current) return;
-      applySessionPayload(data, 'all');
+      applySessionPayload(data, 'active');
       setLiveFollow(false);
     } catch (err) {
       console.error(err);
@@ -426,13 +422,6 @@ export default function App() {
     setTripsOpen(false);
   }, [sessions]);
 
-  const showAll = useCallback(() => {
-    setLiveFollow(false);
-    setPlaying(false);
-    setFitRequest({ token: Date.now(), mode: 'all' });
-    setTripsOpen(false);
-  }, []);
-
   const applyDateWindow = (days, id) => {
     const { start, end } = windowRange(days, dbRange?.max_time, dbRange?.min_time);
     setFrom(toInputValue(start.toISOString()));
@@ -449,7 +438,6 @@ export default function App() {
     sessions,
     selectedId: selectedSessionId,
     onSelect: selectSession,
-    onShowAll: showAll,
     mode,
     truncated,
   };

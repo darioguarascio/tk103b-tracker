@@ -113,27 +113,18 @@ function splitRevealed(points, revealUntil) {
 
 function drawSessions(layer, sessions, activeId, revealUntil, onSelect) {
   layer.clearLayers();
-  for (const session of sessions || []) {
-    const active = session.id === activeId;
-    const color = tripColor(session);
-    const select = () => onSelect?.(session.id);
-    const points = session.points || [];
-    if (!active) {
-      addLine(layer, points, { color, weight: 3, opacity: 0.75 }, select);
-      addDirectionArrows(layer, points, color, 3);
-      addEndpoint(layer, points[0], 'start', true);
-      addEndpoint(layer, points[points.length - 1], 'end', true);
-      continue;
-    }
-
-    const { traveled, rest } = splitRevealed(points, revealUntil);
-    addLine(layer, rest, { color, weight: 3, opacity: 0.35 }, select);
-    addLine(layer, traveled, { color, weight: 5, opacity: 0.95 }, select);
-    addDirectionArrows(layer, rest.length > 1 ? rest : [], color, 4);
-    addDirectionArrows(layer, traveled, color, 6);
-    addEndpoint(layer, points[0], 'start', false);
-    addEndpoint(layer, points[points.length - 1], 'end', false);
-  }
+  const session = (sessions || []).find((s) => s.id === activeId);
+  if (!session) return;
+  const color = tripColor(session);
+  const select = () => onSelect?.(session.id);
+  const points = session.points || [];
+  const { traveled, rest } = splitRevealed(points, revealUntil);
+  addLine(layer, rest, { color, weight: 3, opacity: 0.35 }, select);
+  addLine(layer, traveled, { color, weight: 5, opacity: 0.95 }, select);
+  addDirectionArrows(layer, rest.length > 1 ? rest : [], color, 4);
+  addDirectionArrows(layer, traveled, color, 6);
+  addEndpoint(layer, points[0], 'start', false);
+  addEndpoint(layer, points[points.length - 1], 'end', false);
 }
 
 export default function MapView({
@@ -269,9 +260,7 @@ export default function MapView({
     if (!map || !fitRequest?.token || followPosition) return;
     if (fittedTokenRef.current === fitRequest.token) return;
 
-    const source = fitRequest.mode === 'active'
-      ? (sessions || []).filter((s) => s.id === activeSessionId)
-      : (sessions || []);
+    const source = (sessions || []).filter((s) => s.id === activeSessionId);
     const latlngs = source.flatMap((s) => latlngsOf(s.points));
     if (latlngs.length === 0) return;
     fittedTokenRef.current = fitRequest.token;
