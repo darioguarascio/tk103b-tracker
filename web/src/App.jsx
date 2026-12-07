@@ -11,6 +11,13 @@ import {
   storedIso,
 } from './api';
 import {
+  ALERT_TYPES,
+  loadAlertSettings,
+  saveAlertSettings,
+  shouldAlert,
+  showAlert,
+} from './alerts';
+import {
   DATE_WINDOWS,
   advancePlaybackFrame,
   buildSessions,
@@ -79,7 +86,7 @@ function loadStoredMode() {
 
 function ToolbarControls({
   trackers, trackerId, setTrackerId, from, setFrom, to, setTo, setDateWindow,
-  mode, dateWindow, applyDateWindow, loadData, loading, setMode,
+  mode, dateWindow, applyDateWindow, loadData, loading, setMode, alertsOn, onOpenAlerts,
 }) {
   return (
     <>
@@ -129,6 +136,9 @@ function ToolbarControls({
 
       <button type="button" className="secondary" onClick={loadData} disabled={loading || mode === 'live'}>
         {loading ? 'Loading…' : 'Reload'}
+      </button>
+      <button type="button" className={`secondary ${alertsOn ? 'active' : ''}`} onClick={onOpenAlerts}>
+        Alerts
       </button>
     </>
   );
@@ -202,6 +212,11 @@ export default function App() {
   const [selectedSessionId, setSelectedSessionId] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [tripsOpen, setTripsOpen] = useState(false);
+  const [alertsOpen, setAlertsOpen] = useState(false);
+  const [alertSettings, setAlertSettings] = useState(loadAlertSettings);
+  const [notifyPermission, setNotifyPermission] = useState(() => (
+    typeof Notification === 'undefined' ? 'unsupported' : Notification.permission
+  ));
   const [liveFollow, setLiveFollow] = useState(false);
   const [liveTick, setLiveTick] = useState(() => Date.now());
   const [fitRequest, setFitRequest] = useState({ token: 0, mode: 'all' });
@@ -438,9 +453,57 @@ export default function App() {
     setDateWindow(id);
   };
 
+  const openAlerts = () => {
+    setMenuOpen(false);
+    setAlertsOpen(true);
+    if (typeof Notification !== 'undefined') setNotifyPermission(Notification.permission);
+  };
+
+  const updateAlertSettings = (next) => {
+    setAlertSettings(saveAlertSettings(next));
+  };
+
+  const allowAlerts = async () => {
+    if (typeof Notification === 'undefined') return;
+    const result = Notification.permission === 'granted'
+      ? 'granted'
+      : await Notification.requestPermission();
+    setNotifyPermission(result);
+    if (result === 'granted') updateAlertSettings({ ...alertSettings, enabled: true });
+  };
+
+  useEffect(() => {
+    if (!alertSettings.enabled || !trackerId) return undefined;
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return undefined;
+    let cancelled = false;
+    let cursor = null;
+    const tick = async () => {
+      try {
+        const since = cursor == null ? 0 : cursor;
+        const page = await fetchJson(`/api/live/poll?tracker_id=${trackerId}&since_id=${since}`);
+        if (cancelled) return;
+        cursor = page.cursor || cursor || 0;
+        if (!since) return;
+        for (const row of page.rows || []) {
+          if (shouldAlert(row, alertSettings)) showAlert(row);
+        }
+      } catch (err) {
+        if (!cancelled) console.error(err);
+      }
+    };
+    tick();
+    const id = setInterval(tick, 4000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [alertSettings, trackerId]);
+
   const toolbarProps = {
     trackers, trackerId, setTrackerId, from, setFrom, to, setTo, setDateWindow,
     mode, dateWindow, applyDateWindow, loadData, loading, setMode,
+    alertsOn: alertSettings.enabled && notifyPermission === 'granted',
+    onOpenAlerts: openAlerts,
   };
 
   const tripProps = {
@@ -452,9 +515,9 @@ export default function App() {
   };
 
   useEffect(() => {
-    document.body.style.overflow = menuOpen || tripsOpen ? 'hidden' : '';
+    document.body.style.overflow = menuOpen || tripsOpen || alertsOpen ? 'hidden' : '';
     return () => { document.body.style.overflow = ''; };
-  }, [menuOpen, tripsOpen]);
+  }, [menuOpen, tripsOpen, alertsOpen]);
 
   const selectedWhen = selected ? sessionWhen(selected) : null;
   const listedTrips = [...sessions].reverse();
@@ -502,6 +565,57 @@ export default function App() {
             </div>
             <div className="drawer-body toolbar">
               <ToolbarControls {...toolbarProps} />
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {alertsOpen && (
+        <div className="alerts-overlay" onClick={() => setAlertsOpen(false)}>
+          <aside className="alerts-panel" onClick={(e) => e.stopPropagation()}>
+            <div className="drawer-header">
+              <h2>Alerts</h2>
+              <button type="button" className="icon-btn" onClick={() => setAlertsOpen(false)} aria-label="Close alerts">✕</button>
+            </div>
+            <div className="alerts-body">
+              <p>On this browser only. Alerts show while this page is open.</p>
+              {notifyPermission === 'unsupported' && (
+                <p>This browser cannot show notifications.</p>
+              )}
+              {notifyPermission === 'denied' && (
+                <p>Notifications are blocked. Allow them for this site in the browser settings.</p>
+              )}
+              {notifyPermission !== 'unsupported' && notifyPermission !== 'denied' && (
+                <button type="button" className="secondary" onClick={allowAlerts}>
+                  {alertSettings.enabled && notifyPermission === 'granted' ? 'Alerts are on' : 'Allow alerts on this device'}
+                </button>
+              )}
+              {alertSettings.enabled && notifyPermission === 'granted' && (
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => updateAlertSettings({ ...alertSettings, enabled: false })}
+                >
+                  Turn off on this device
+                </button>
+              )}
+              <ul className="alert-types">
+                {ALERT_TYPES.map((item) => (
+                  <li key={item.id}>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(alertSettings.types[item.id])}
+                        onChange={(e) => updateAlertSettings({
+                          ...alertSettings,
+                          types: { ...alertSettings.types, [item.id]: e.target.checked },
+                        })}
+                      />
+                      {item.label}
+                    </label>
+                  </li>
+                ))}
+              </ul>
             </div>
           </aside>
         </div>
