@@ -72,4 +72,141 @@ function segmentTrack(points) {
   return segments;
 }
 
-module.exports = { filterPlausiblePositions, segmentTrack, haversineKm, isPlausibleStep, isStationaryMove };
+const SESSION_GAP_MS = 20 * 60 * 1000;
+const MIN_TRIP_KM = 0.15;
+const PATH_STEP_KM = 0.2;
+const MOVE_ANCHOR_KM = 0.08;
+
+function timeMs(point) {
+  const t = new Date(point.gps_time).getTime();
+  return Number.isFinite(t) ? t : 0;
+}
+
+function toIso(value) {
+  if (value instanceof Date) return value.toISOString();
+  return new Date(value).toISOString();
+}
+
+function normalizePoint(point) {
+  if (!point) return null;
+  const lat = Number(point.lat);
+  const lng = Number(point.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  return { ...point, lat, lng };
+}
+
+function pathDistanceKm(points) {
+  let km = 0;
+  for (let i = 1; i < points.length; i++) {
+    if (!isPlausibleStep(points[i - 1], points[i])) continue;
+    km += haversineKm(points[i - 1], points[i]);
+  }
+  return km;
+}
+
+function tripSpanKm(points) {
+  let max = 0;
+  const origin = points[0];
+  for (let i = 1; i < points.length; i++) {
+    max = Math.max(max, haversineKm(origin, points[i]));
+  }
+  return max;
+}
+
+function simplifyPath(points, minKm = PATH_STEP_KM, maxPoints = 48) {
+  if (points.length <= 2) return points.slice();
+  const kept = [points[0]];
+  for (let i = 1; i < points.length - 1; i++) {
+    if (haversineKm(kept[kept.length - 1], points[i]) >= minKm) kept.push(points[i]);
+  }
+  kept.push(points[points.length - 1]);
+  if (kept.length <= maxPoints) return kept;
+  const step = Math.ceil(kept.length / maxPoints);
+  const out = kept.filter((_, i) => i % step === 0);
+  if (out[out.length - 1] !== kept[kept.length - 1]) out.push(kept[kept.length - 1]);
+  return out;
+}
+
+function publicPoint(point) {
+  return {
+    id: point.id,
+    lat: point.lat,
+    lng: point.lng,
+    gps_time: toIso(point.gps_time),
+    speed: point.speed == null ? 0 : Number(point.speed),
+    angle: point.angle == null ? 0 : Number(point.angle),
+    type: point.type || 'tracker',
+  };
+}
+
+function sessionFromPoints(points, { allowShort = false } = {}) {
+  const clean = points.map(normalizePoint).filter(Boolean);
+  if (!clean.length) return null;
+  if (!allowShort && (clean.length < 2 || tripSpanKm(clean) < MIN_TRIP_KM)) return null;
+  const start = clean[0];
+  const end = clean[clean.length - 1];
+  return {
+    id: `${start.id}-${end.id}`,
+    start: toIso(start.gps_time),
+    end: toIso(end.gps_time),
+    last_move: toIso(end.gps_time),
+    distance_km: Math.round(pathDistanceKm(clean) * 10) / 10,
+    duration_s: Math.max(0, Math.round((timeMs(end) - timeMs(start)) / 1000)),
+    points: simplifyPath(clean).map(publicPoint),
+  };
+}
+
+function buildSessions(points) {
+  const sorted = (points || [])
+    .map(normalizePoint)
+    .filter(Boolean)
+    .sort((a, b) => timeMs(a) - timeMs(b));
+
+  const sessions = [];
+  let batch = [];
+  let anchor = null;
+
+  const flush = () => {
+    const session = sessionFromPoints(batch);
+    if (session) sessions.push(session);
+    batch = [];
+    anchor = null;
+  };
+
+  for (const point of sorted) {
+    if (!anchor) {
+      anchor = point;
+      batch = [point];
+      continue;
+    }
+
+    const jump = haversineKm(anchor, point);
+    if (!isPlausibleStep(anchor, point) && jump > 1) continue;
+
+    const gap = timeMs(point) - timeMs(anchor);
+    if (gap > SESSION_GAP_MS) {
+      flush();
+      anchor = point;
+      batch = [point];
+      continue;
+    }
+
+    const last = batch[batch.length - 1];
+    if (!last || haversineKm(last, point) >= PATH_STEP_KM) batch.push(point);
+    if (jump >= MOVE_ANCHOR_KM) anchor = point;
+  }
+
+  flush();
+  return sessions;
+}
+
+module.exports = {
+  filterPlausiblePositions,
+  segmentTrack,
+  haversineKm,
+  isPlausibleStep,
+  isStationaryMove,
+  buildSessions,
+  SESSION_GAP_MS,
+  MIN_TRIP_KM,
+};

@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { filterPlausiblePositions, isPlausibleStep, isStationaryMove } = require('../geo');
+const { filterPlausiblePositions, isPlausibleStep, isStationaryMove, buildSessions } = require('../geo');
 
 function move(time, lat, lng, speed = 40) {
   return {
@@ -25,6 +25,32 @@ test('filterPlausiblePositions drops stationary fixes', () => {
   const kept = filterPlausiblePositions(points);
   assert.equal(kept.length, 2);
   assert.equal(kept[1].lat, 45.01);
+});
+
+function point(id, time, lat, lng, speed = 30) {
+  return { id, type: 'tracker', gps_time: time, lat, lng, speed, angle: 0 };
+}
+
+test('buildSessions splits drives around a long pause', () => {
+  const sessions = buildSessions([
+    point(1, '2026-01-01T10:00:00Z', 45, 9),
+    point(2, '2026-01-01T10:02:00Z', 45.003, 9),
+    point(3, '2026-01-01T10:04:00Z', 45.006, 9),
+    point(4, '2026-01-01T12:00:00Z', 45.02, 9.01),
+    point(5, '2026-01-01T12:04:00Z', 45.026, 9.01),
+  ]);
+  assert.equal(sessions.length, 2);
+  assert.equal(sessions[0].points[0].id, 1);
+  assert.ok(sessions[0].distance_km > 0);
+  assert.equal(sessions[1].points.at(-1).id, 5);
+});
+
+test('buildSessions drops a parked cluster', () => {
+  const points = [];
+  for (let i = 0; i < 30; i++) {
+    points.push(point(i + 1, new Date(Date.UTC(2026, 0, 1, 9, i, 0)).toISOString(), 45, 9, 0));
+  }
+  assert.equal(buildSessions(points).length, 0);
 });
 
 test('isPlausibleStep allows small duplicate-time drift', () => {

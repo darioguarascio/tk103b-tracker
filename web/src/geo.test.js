@@ -3,6 +3,8 @@ import {
   isPlausibleStep,
   isStationaryMove,
   advancePlaybackFrame,
+  buildSessions,
+  extendSessions,
   segmentTrack,
   windowRange,
 } from './geo';
@@ -67,6 +69,62 @@ describe('isPlausibleStep', () => {
     const a = move(1, '2026-01-01T10:00:00Z', 45, 9);
     const b = move(2, '2026-01-01T10:00:02Z', 46, 10);
     expect(isPlausibleStep(a, b)).toBe(false);
+  });
+});
+
+describe('buildSessions', () => {
+  it('keeps a short stop inside one trip and splits a long pause', () => {
+    const points = [
+      move(1, '2026-01-01T10:00:00Z', 45, 9, 30),
+      move(2, '2026-01-01T10:02:00Z', 45.002, 9, 30),
+      move(3, '2026-01-01T10:04:00Z', 45.004, 9, 30),
+      move(4, '2026-01-01T10:09:00Z', 45.004, 9, 0),
+      move(5, '2026-01-01T10:12:00Z', 45.006, 9, 28),
+      move(6, '2026-01-01T11:00:00Z', 45.02, 9, 40),
+      move(7, '2026-01-01T11:03:00Z', 45.024, 9, 40),
+    ];
+    const sessions = buildSessions(points);
+    expect(sessions).toHaveLength(2);
+    expect(sessions[0].points.length).toBeGreaterThan(1);
+    expect(sessions[0].distance_km).toBeGreaterThan(0);
+    expect(sessions[1].start).toBe('2026-01-01T11:00:00.000Z');
+  });
+
+  it('ignores parked jitter', () => {
+    const points = [];
+    for (let i = 0; i < 40; i++) {
+      points.push(move(i + 1, new Date(Date.UTC(2026, 0, 1, 8, i, 0)).toISOString(), 45, 9.0001, 0));
+    }
+    expect(buildSessions(points)).toHaveLength(0);
+  });
+});
+
+describe('extendSessions', () => {
+  it('does not draw a backlog of old fixes onto the live trip', () => {
+    const sessions = buildSessions([
+      move(1, '2026-01-01T10:00:00Z', 45, 9, 30),
+      move(2, '2026-01-01T10:03:00Z', 45.004, 9, 30),
+    ]);
+    const next = extendSessions(
+      sessions,
+      move(3, '2026-01-01T08:00:00Z', 44, 8, 50),
+      Date.parse('2026-01-01T10:10:00Z'),
+    );
+    expect(next).toHaveLength(1);
+    expect(next[0].points.at(-1).id).toBe(2);
+  });
+
+  it('starts a new trip after a long pause when the car moves again', () => {
+    const sessions = buildSessions([
+      move(1, '2026-01-01T10:00:00Z', 45, 9, 30),
+      move(2, '2026-01-01T10:03:00Z', 45.004, 9, 30),
+    ]);
+    const next = extendSessions(
+      sessions,
+      move(3, '2026-01-01T10:40:00Z', 45.01, 9, 35),
+      Date.parse('2026-01-01T10:40:30Z'),
+    );
+    expect(next).toHaveLength(2);
   });
 });
 

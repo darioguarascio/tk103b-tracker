@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import MapView from './MapView';
-import { ALL_TYPES, eventColor, fetchJson, fmtRelativeAgo, fmtShort, fmtTime, isLiveToastType, liveUpdateFreshness } from './api';
+import {
+  fetchJson,
+  fmtDuration,
+  fmtKm,
+  fmtRelativeAgo,
+  fmtTime,
+  liveUpdateFreshness,
+} from './api';
 import {
   DATE_WINDOWS,
-  isPlausibleStep,
-  isStationaryMove,
   advancePlaybackFrame,
+  buildSessions,
+  extendSessions,
   windowRange,
 } from './geo';
 
@@ -21,17 +28,31 @@ function fromInputValue(val) {
   return new Date(val).toISOString();
 }
 
-function pointPopup(p) {
-  if (!p) return '';
-  return `<strong>${p.type}</strong><br>${new Date(p.gps_time).toLocaleString()}<br>${p.speed ?? 0} km/h · ${Math.round(p.angle ?? 0)}°`;
+function sessionWhen(session) {
+  const start = new Date(session.start);
+  const end = new Date(session.end);
+  const day = start.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  const clock = (d) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const span = start.toDateString() === end.toDateString()
+    ? `${clock(start)}–${clock(end)}`
+    : `${clock(start)} – ${end.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} ${clock(end)}`;
+  return { day, span };
 }
 
-const MAX_SIDEBAR_ITEMS = 500;
+function whereNow(fix, nowMs) {
+  if (!fix?.gps_time) return { title: 'No position yet', detail: 'Waiting for the tracker' };
+  const age = nowMs - new Date(fix.gps_time).getTime();
+  const speed = Number(fix.speed) || 0;
+  const moving = speed >= 4 && age >= 0 && age < 3 * 60 * 1000;
+  return {
+    moving,
+    title: moving ? `Moving · ${Math.round(speed)} km/h` : 'Parked',
+    detail: `Updated ${fmtRelativeAgo(fix.gps_time, nowMs)}`,
+  };
+}
+
 const MODE_STORAGE_KEY = 'tk103b-mode';
-const LIVE_FEED_STORAGE_KEY = 'tk103b-live-feed';
-const LIVE_EVENTS_HOURS = 24;
-const MAX_LIVE_EVENTS = 200;
-const MAX_TOASTS = 5;
+const LIVE_LOOKBACK_MS = 36 * 60 * 60 * 1000;
 const BUILD_VERSION = import.meta.env.VITE_APP_VERSION || 'dev';
 
 function loadStoredMode() {
@@ -44,18 +65,9 @@ function loadStoredMode() {
   return 'replay';
 }
 
-function loadShowLiveFeed() {
-  try {
-    return localStorage.getItem(LIVE_FEED_STORAGE_KEY) !== 'false';
-  } catch {
-    return true;
-  }
-}
-
 function ToolbarControls({
   trackers, trackerId, setTrackerId, from, setFrom, to, setTo, setDateWindow,
-  mode, types, toggleType, dateWindow, applyDateWindow, loadData, loading,
-  setMode,
+  mode, dateWindow, applyDateWindow, loadData, loading, setMode,
 }) {
   return (
     <>
@@ -71,8 +83,8 @@ function ToolbarControls({
       <label>
         Mode
         <select value={mode} onChange={(e) => setMode(e.target.value)}>
-          <option value="replay">Replay</option>
-          <option value="live">Live</option>
+          <option value="live">Now</option>
+          <option value="replay">History</option>
         </select>
       </label>
 
@@ -103,20 +115,6 @@ function ToolbarControls({
         <input type="datetime-local" value={to} onChange={(e) => { setTo(e.target.value); setDateWindow(''); }} disabled={mode === 'live'} />
       </label>
 
-      <div className="type-filters">
-        {ALL_TYPES.map((type) => (
-          <button
-            key={type}
-            type="button"
-            className={`type-chip ${types.has(type) ? 'on' : ''}`}
-            style={{ borderColor: types.has(type) ? eventColor(type) : undefined }}
-            onClick={() => toggleType(type)}
-          >
-            {type}
-          </button>
-        ))}
-      </div>
-
       <button type="button" className="secondary" onClick={loadData} disabled={loading || mode === 'live'}>
         {loading ? 'Loading…' : 'Reload'}
       </button>
@@ -124,142 +122,49 @@ function ToolbarControls({
   );
 }
 
-function LiveEventStream({
-  items, liveTick, highlightIds, selectedId, selectPoint, onHideFeed,
-}) {
-  const listRef = useRef(null);
-  const prevLenRef = useRef(items.length);
-
-  useEffect(() => {
-    if (items.length > prevLenRef.current && listRef.current) {
-      listRef.current.scrollTop = 0;
-    }
-    prevLenRef.current = items.length;
-  }, [items.length]);
-
-  return (
-    <>
-      <div className="live-feed-header">
-        <h3>
-          Live feed <span className="live-dot" aria-hidden="true" />
-        </h3>
-        <span className="live-feed-count">{items.length}</span>
-        <button type="button" className="icon-btn live-feed-hide" onClick={onHideFeed} aria-label="Hide event feed">
-          ✕
-        </button>
-      </div>
-      <div className="event-list live-event-list" ref={listRef}>
-        {items.length === 0 && (
-          <div className="event-item live-event-empty">Waiting for events…</div>
-        )}
-        {items.map((ev) => (
-          <div
-            key={ev.id}
-            className={`event-item live-event-item ${highlightIds.has(ev.id) ? 'live-event-new' : ''} ${selectedId === ev.id ? 'selected' : ''}`}
-            onClick={() => selectPoint(ev)}
-          >
-            <div className="type" style={{ color: eventColor(ev.type) }}>{ev.type}</div>
-            <div className="time">{fmtRelativeAgo(ev.gps_time, liveTick)} · {ev.speed ?? 0} km/h</div>
-          </div>
-        ))}
-      </div>
-    </>
-  );
-}
-
-function LiveToasts({ toasts, liveTick, onDismiss }) {
-  if (!toasts.length) return null;
-  return (
-    <div className="toast-stack" aria-live="polite">
-      {toasts.map(({ toastId, event }) => (
-        <div
-          key={toastId}
-          className={`toast toast-${event.type.replace(/\s+/g, '-')}`}
-          style={{ borderLeftColor: eventColor(event.type) }}
-        >
-          <div className="toast-type" style={{ color: eventColor(event.type) }}>{event.type}</div>
-          <div className="toast-meta">{fmtRelativeAgo(event.gps_time, liveTick)}</div>
-          <button type="button" className="toast-dismiss" onClick={() => onDismiss(toastId)} aria-label="Dismiss">
-            ✕
-          </button>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function EventsList({
-  sidebarItems,
-  sidebarVisible,
-  types,
-  track,
+function TripList({
+  sessions,
   selectedId,
-  selectedPoint,
-  selectPoint,
-  onItemClick,
+  onSelect,
+  onShowAll,
   mode,
-  replayThrough,
+  truncated,
 }) {
-  const isReplay = mode === 'replay';
+  const listed = [...sessions].reverse();
   return (
     <>
-      <h3>{isReplay ? 'Replay' : 'Events'} ({sidebarItems.length})</h3>
-      {isReplay && replayThrough && (
-        <div className="sidebar-summary">Through {fmtShort(replayThrough)}</div>
-      )}
-      {!isReplay && types.has('move') && track.length > 0 && (
-        <div className="sidebar-summary">{track.length.toLocaleString()} move points on map</div>
-      )}
-      {selectedPoint && (
-        <div className="event-detail">
-          <div className="event-detail-type" style={{ color: eventColor(selectedPoint.type) }}>
-            {selectedPoint.type}
-          </div>
-          <dl className="event-detail-grid">
-            <dt>Time</dt>
-            <dd>{fmtTime(selectedPoint.gps_time)}</dd>
-            <dt>Speed</dt>
-            <dd>{selectedPoint.speed ?? 0} km/h</dd>
-            <dt>Heading</dt>
-            <dd>{Math.round(selectedPoint.angle ?? 0)}°</dd>
-            {selectedPoint.lat != null && selectedPoint.lng != null && (
-              <>
-                <dt>Position</dt>
-                <dd>{Number(selectedPoint.lat).toFixed(5)}, {Number(selectedPoint.lng).toFixed(5)}</dd>
-              </>
-            )}
-          </dl>
-        </div>
+      <div className="trip-head">
+        <h3>{mode === 'live' ? 'Recent trips' : 'Trips'} ({listed.length})</h3>
+        {listed.length > 1 && (
+          <button type="button" className="link-btn" onClick={onShowAll}>Show all</button>
+        )}
+      </div>
+      <p className="sidebar-summary">
+        {mode === 'live'
+          ? 'Each trip is a drive. A gap of about 20 minutes starts a new one.'
+          : 'Pick a trip to see where the car went.'}
+      </p>
+      {truncated && (
+        <p className="sidebar-summary">This range is too large. Narrow the dates to see every trip.</p>
       )}
       <div className="event-list">
-        {sidebarVisible.map((ev) => (
-          <div
-            key={ev.id}
-            className={`event-item ${selectedId === ev.id ? 'selected' : ''}`}
-            onClick={() => { selectPoint(ev); onItemClick?.(); }}
-          >
-            <div className="type" style={{ color: eventColor(ev.type) }}>{ev.type}</div>
-            <div className="time">
-              {fmtShort(ev.gps_time)}
-              {' · '}
-              {ev.speed ?? 0} km/h
-              {ev.type === 'move' ? ` · ${Math.round(ev.angle ?? 0)}°` : ''}
-            </div>
-          </div>
-        ))}
-        {sidebarItems.length === 0 && (
-          <div className="event-item" style={{ color: 'var(--muted)' }}>
-            {isReplay
-              ? 'Nothing replayed yet — press play or scrub the timeline'
-              : (types.has('move') && track.length > 0
-                ? 'No events — track on map'
-                : 'No events in range')}
-          </div>
-        )}
-        {sidebarItems.length > MAX_SIDEBAR_ITEMS && (
-          <div className="event-item" style={{ color: 'var(--muted)' }}>
-            + {(sidebarItems.length - MAX_SIDEBAR_ITEMS).toLocaleString()} more
-          </div>
+        {listed.map((session) => {
+          const when = sessionWhen(session);
+          return (
+            <button
+              key={session.id}
+              type="button"
+              className={`session-item ${selectedId === session.id ? 'selected' : ''}`}
+              onClick={() => onSelect(session.id)}
+            >
+              <span className="session-day">{when.day}</span>
+              <span className="session-span">{when.span}</span>
+              <span className="session-stats">{fmtKm(session.distance_km)} · {fmtDuration(session.duration_s)}</span>
+            </button>
+          );
+        })}
+        {listed.length === 0 && (
+          <div className="event-item empty-trip">No trips in this range.</div>
         )}
       </div>
     </>
@@ -270,59 +175,26 @@ export default function App() {
   const [trackers, setTrackers] = useState([]);
   const [trackerId, setTrackerId] = useState('');
   const [dbRange, setDbRange] = useState(null);
-  const [windowStats, setWindowStats] = useState(null);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
-  const [types, setTypes] = useState(new Set(['move']));
-  const [track, setTrack] = useState([]);
-  const [events, setEvents] = useState([]);
+  const [sessions, setSessions] = useState([]);
+  const [latestFix, setLatestFix] = useState(null);
+  const [truncated, setTruncated] = useState(false);
   const [mode, setMode] = useState(loadStoredMode);
   const [playing, setPlaying] = useState(false);
   const [frame, setFrame] = useState(0);
   const [speed, setSpeed] = useState(4);
   const [loading, setLoading] = useState(false);
-  const [livePos, setLivePos] = useState(null);
-  const [dateWindow, setDateWindow] = useState('');
-  const [selectedId, setSelectedId] = useState(null);
+  const [dateWindow, setDateWindow] = useState('1w');
+  const [selectedSessionId, setSelectedSessionId] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [eventsOpen, setEventsOpen] = useState(false);
-  const [liveFollow, setLiveFollow] = useState(true);
+  const [tripsOpen, setTripsOpen] = useState(false);
+  const [liveFollow, setLiveFollow] = useState(false);
   const [liveTick, setLiveTick] = useState(() => Date.now());
-  const [showLiveFeed, setShowLiveFeed] = useState(loadShowLiveFeed);
-  const [toasts, setToasts] = useState([]);
-  const [highlightIds, setHighlightIds] = useState(() => new Set());
+  const [fitRequest, setFitRequest] = useState({ token: 0, mode: 'all' });
   const [appVersion, setAppVersion] = useState(BUILD_VERSION);
-  const liveLastRef = useRef(null);
-  const liveSinceIdRef = useRef(0);
-  const liveEventIdsRef = useRef(new Set());
-  const highlightTimersRef = useRef(new Map());
-
-  const addToast = useCallback((event) => {
-    const toastId = `toast-${event.id}-${Date.now()}`;
-    setToasts((prev) => [...prev.slice(-(MAX_TOASTS - 1)), { toastId, event }]);
-    window.setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.toastId !== toastId));
-    }, 6000);
-  }, []);
-
-  const dismissToast = useCallback((toastId) => {
-    setToasts((prev) => prev.filter((t) => t.toastId !== toastId));
-  }, []);
-
-  const highlightEvent = useCallback((eventId) => {
-    setHighlightIds((prev) => new Set(prev).add(eventId));
-    const existing = highlightTimersRef.current.get(eventId);
-    if (existing) window.clearTimeout(existing);
-    const timer = window.setTimeout(() => {
-      setHighlightIds((prev) => {
-        const next = new Set(prev);
-        next.delete(eventId);
-        return next;
-      });
-      highlightTimersRef.current.delete(eventId);
-    }, 4000);
-    highlightTimersRef.current.set(eventId, timer);
-  }, []);
+  const loadGen = useRef(0);
+  const sessionsRef = useRef([]);
 
   useEffect(() => {
     if (mode !== 'live') return undefined;
@@ -339,14 +211,6 @@ export default function App() {
   }, [mode]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(LIVE_FEED_STORAGE_KEY, showLiveFeed ? 'true' : 'false');
-    } catch {
-      // ignore unavailable storage
-    }
-  }, [showLiveFeed]);
-
-  useEffect(() => {
     fetchJson('/api/health')
       .then((r) => { if (r.version) setAppVersion(r.version); })
       .catch(() => {});
@@ -360,281 +224,201 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!trackerId) return;
+    if (!trackerId) return undefined;
+    let cancelled = false;
     fetchJson(`/api/range?tracker_id=${trackerId}`).then((r) => {
+      if (cancelled) return;
       setDbRange(r);
-      if (r?.min_time) setFrom(toInputValue(r.min_time));
-      if (r?.max_time) setTo(toInputValue(r.max_time));
+      const { start, end } = windowRange(7, r?.max_time, r?.min_time);
+      setFrom(toInputValue(start.toISOString()));
+      setTo(toInputValue(end.toISOString()));
+      setDateWindow('1w');
     }).catch(console.error);
+    return () => { cancelled = true; };
   }, [trackerId]);
 
+  const applySessionPayload = useCallback((data, fitMode) => {
+    const next = data.sessions || [];
+    sessionsRef.current = next;
+    setSessions(next);
+    setLatestFix(data.latest || null);
+    setTruncated(Boolean(data.truncated));
+    const last = next[next.length - 1] || null;
+    setSelectedSessionId(last?.id ?? null);
+    setFrame(last ? Math.max(0, last.points.length - 1) : 0);
+    setPlaying(false);
+    setFitRequest({ token: Date.now(), mode: fitMode });
+  }, []);
+
   const loadData = useCallback(async () => {
-    if (!trackerId) return;
+    if (!trackerId || !from || !to) return;
+    const gen = ++loadGen.current;
     setLoading(true);
     try {
-      const qs = new URLSearchParams({ tracker_id: trackerId });
-      if (from) qs.set('from', fromInputValue(from));
-      if (to) qs.set('to', fromInputValue(to));
-
-      const statsQs = new URLSearchParams(qs);
-      const fetches = [fetchJson(`/api/range?${statsQs}`).then(setWindowStats)];
-
-      if (types.has('move')) {
-        const moveQs = new URLSearchParams(qs);
-        moveQs.set('types', 'move');
-        fetches.push(fetchJson(`/api/track?${moveQs}`).then(setTrack));
-      } else {
-        setTrack([]);
-      }
-
-      const eventTypes = [...types].filter((t) => t !== 'move');
-      if (eventTypes.length) {
-        const evQs = new URLSearchParams(qs);
-        evQs.set('types', eventTypes.join(','));
-        fetches.push(fetchJson(`/api/events?${evQs}`).then(setEvents));
-      } else {
-        setEvents([]);
-      }
-
-      await Promise.all(fetches);
-      setFrame(0);
-      setPlaying(false);
-      setSelectedId(null);
+      const qs = new URLSearchParams({
+        tracker_id: trackerId,
+        from: fromInputValue(from),
+        to: fromInputValue(to),
+      });
+      const data = await fetchJson(`/api/sessions?${qs}`);
+      if (gen !== loadGen.current) return;
+      applySessionPayload(data, 'all');
+      setLiveFollow(false);
     } catch (err) {
       console.error(err);
     } finally {
-      setLoading(false);
+      if (gen === loadGen.current) setLoading(false);
     }
-  }, [trackerId, from, to, types]);
+  }, [trackerId, from, to, applySessionPayload]);
 
   useEffect(() => {
     if (mode === 'replay') loadData();
   }, [loadData, mode]);
 
-  const applyLiveRow = useCallback((row, { notify = true } = {}) => {
-    liveSinceIdRef.current = Math.max(liveSinceIdRef.current, row.id);
-    if (row.type === 'move') {
-      if (row.lat == null || row.lng == null) return;
-      setTrack((prev) => {
-        const next = [...prev, row];
-        return next.length > 500 ? next.slice(-500) : next;
-      });
-      if (isStationaryMove(row)) return;
-      const last = liveLastRef.current;
-      if (last && !isPlausibleStep(last, row)) return;
-      liveLastRef.current = row;
-      setLivePos(row);
-    } else {
-      if (liveEventIdsRef.current.has(row.id)) return;
-      liveEventIdsRef.current.add(row.id);
-      setEvents((prev) => [row, ...prev].slice(0, MAX_LIVE_EVENTS));
-      if (notify) {
-        highlightEvent(row.id);
-        if (isLiveToastType(row.type)) addToast(row);
-      }
-    }
-  }, [addToast, highlightEvent]);
-
   useEffect(() => {
-    if (mode !== 'live' || !trackerId) return;
-
+    if (mode !== 'live' || !trackerId) return undefined;
+    const gen = ++loadGen.current;
     let cancelled = false;
-    liveLastRef.current = null;
-    liveSinceIdRef.current = 0;
-    liveEventIdsRef.current = new Set();
-    setTrack([]);
-    setEvents([]);
-    setLivePos(null);
+    let cursor = null;
+    let booting = false;
+    let currentSessions = sessionsRef.current;
+    const pending = [];
+
+    const applyRows = (rows) => {
+      if (!rows?.length) return;
+      let next = currentSessions;
+      if (!next.length) {
+        pending.push(...rows);
+        const cutoff = Date.now() - 30 * 60 * 1000;
+        const recent = pending
+          .filter((p) => new Date(p.gps_time).getTime() >= cutoff)
+          .slice(-200);
+        pending.length = 0;
+        pending.push(...recent);
+        const built = buildSessions(pending);
+        if (built.length) {
+          next = built;
+          pending.length = 0;
+        }
+      } else {
+        next = rows.reduce((acc, row) => extendSessions(acc, row), next);
+      }
+      currentSessions = next;
+      sessionsRef.current = next;
+      setSessions(next);
+      setLatestFix((prev) => {
+        let next = prev;
+        for (const row of rows) {
+          if (row.lat == null || row.lng == null || !row.gps_time) continue;
+          if (!next || new Date(row.gps_time) >= new Date(next.gps_time)) next = row;
+        }
+        return next;
+      });
+    };
 
     const poll = async () => {
       try {
-        const [rows, trackerRows] = await Promise.all([
-          fetchJson(
-            `/api/live/poll?tracker_id=${trackerId}&since_id=${liveSinceIdRef.current}`
-          ),
-          fetchJson('/api/trackers'),
-        ]);
-        if (cancelled) return;
-        setTrackers(trackerRows);
-        for (const row of rows) applyLiveRow(row);
+        if (cursor == null) {
+          if (booting) return;
+          booting = true;
+          const boot = await fetchJson(`/api/live/poll?tracker_id=${trackerId}&since_id=0`);
+          if (cancelled || gen !== loadGen.current) return;
+          cursor = boot.cursor || 0;
+          const fromIso = new Date(Date.now() - LIVE_LOOKBACK_MS).toISOString();
+          const data = await fetchJson(
+            `/api/sessions?tracker_id=${trackerId}&from=${encodeURIComponent(fromIso)}`,
+          );
+          if (cancelled || gen !== loadGen.current) return;
+          applySessionPayload(data, 'active');
+          currentSessions = data.sessions || [];
+          const age = data.latest?.gps_time
+            ? Date.now() - new Date(data.latest.gps_time).getTime()
+            : Infinity;
+          setLiveFollow(Number(data.latest?.speed) >= 4 && age < 3 * 60 * 1000);
+          booting = false;
+          return;
+        }
+        const page = await fetchJson(
+          `/api/live/poll?tracker_id=${trackerId}&since_id=${cursor}`,
+        );
+        if (cancelled || gen !== loadGen.current) return;
+        cursor = page.cursor || cursor;
+        applyRows(page.rows);
       } catch (err) {
+        booting = false;
         if (!cancelled) console.error(err);
       }
     };
 
-    (async () => {
-      try {
-        const eventTypes = ALL_TYPES.filter((t) => t !== 'move').join(',');
-        const fromIso = new Date(Date.now() - LIVE_EVENTS_HOURS * 3600000).toISOString();
-        const [latestRows, eventRows] = await Promise.all([
-          fetchJson(`/api/positions/latest?tracker_id=${trackerId}`),
-          fetchJson(`/api/events?tracker_id=${trackerId}&from=${encodeURIComponent(fromIso)}&types=${encodeURIComponent(eventTypes)}`),
-        ]);
-        if (cancelled) return;
-
-        if (eventRows.length) {
-          setEvents(eventRows.slice(0, MAX_LIVE_EVENTS));
-          liveEventIdsRef.current = new Set(eventRows.map((e) => e.id));
-        }
-
-        if (latestRows[0]) {
-          const pt = latestRows[0];
-          liveSinceIdRef.current = pt.id;
-          liveLastRef.current = pt;
-          setLivePos(pt);
-          if (pt.type === 'move' && pt.lat != null && pt.lng != null) {
-            setTrack([pt]);
-          }
-        }
-      } catch (err) {
-        if (!cancelled) console.error(err);
-      }
-      if (!cancelled) poll();
-    })();
-
-    const interval = setInterval(poll, 2000);
+    poll();
+    const interval = setInterval(poll, 4000);
     return () => {
       cancelled = true;
       clearInterval(interval);
     };
-  }, [mode, trackerId, applyLiveRow]);
+  }, [mode, trackerId, applySessionPayload]);
+
+  const selected = useMemo(
+    () => sessions.find((s) => s.id === selectedSessionId) || null,
+    [sessions, selectedSessionId],
+  );
+  const replayPoints = selected?.points || [];
 
   useEffect(() => {
-    if (mode === 'live' || track.length === 0) return;
-    setFrame((f) => Math.min(f, track.length - 1));
-  }, [mode, track.length]);
+    if (mode !== 'live') return;
+    const last = sessions[sessions.length - 1];
+    if (!last) return;
+    setSelectedSessionId((currentId) => (
+      currentId && sessions.some((s) => s.id === currentId) ? currentId : last.id
+    ));
+  }, [mode, sessions]);
 
   useEffect(() => {
-    if (!playing || track.length === 0) return;
+    if (mode === 'live' || replayPoints.length === 0) return;
+    setFrame((f) => Math.min(f, replayPoints.length - 1));
+  }, [mode, replayPoints.length]);
+
+  useEffect(() => {
+    if (!playing || replayPoints.length === 0) return undefined;
     const ms = Math.max(50, 500 / speed);
     const id = setInterval(() => {
       setFrame((f) => {
-        if (f >= track.length - 1) {
+        if (f >= replayPoints.length - 1) {
           setPlaying(false);
           return f;
         }
-        return advancePlaybackFrame(track, f);
+        return advancePlaybackFrame(replayPoints, f);
       });
     }, ms);
     return () => clearInterval(id);
-  }, [playing, track, speed]);
+  }, [playing, replayPoints, speed]);
 
-  useEffect(() => {
-    if (mode === 'live') {
-      setPlaying(false);
-      setLiveFollow(true);
-      setToasts([]);
-      setHighlightIds(new Set());
-    }
-  }, [mode, trackerId]);
+  const replayPoint = replayPoints.length
+    ? replayPoints[Math.min(frame, replayPoints.length - 1)]
+    : null;
+  const current = mode === 'live' ? (latestFix || replayPoint) : replayPoint;
+  const atEnd = replayPoints.length === 0 || frame >= replayPoints.length - 1;
+  const revealUntil = mode === 'replay' && !atEnd ? replayPoint?.gps_time : null;
+  const nowPlace = whereNow(mode === 'live' ? latestFix : current, liveTick);
+  const rangeLabel = DATE_WINDOWS.find((w) => w.id === dateWindow)?.label || 'Custom range';
 
-  const replayTrack = useMemo(
-    () => (mode === 'live' ? track : track.slice(0, frame + 1)),
-    [mode, track, frame]
-  );
-
-  const current = useMemo(() => {
-    if (mode === 'live' && livePos) return livePos;
-    if (track.length === 0) return null;
-    return track[Math.min(frame, track.length - 1)] ?? null;
-  }, [mode, livePos, track, frame]);
-
-  const sidebarItems = useMemo(() => {
-    if (mode === 'replay' && current?.gps_time) {
-      const through = new Date(current.gps_time).getTime();
-      const items = [];
-      if (types.has('move')) {
-        for (let i = 0; i <= frame && i < track.length; i++) {
-          items.push(track[i]);
-        }
-      }
-      for (const e of events) {
-        if (e.type !== 'move' && types.has(e.type)) items.push(e);
-      }
-      return items
-        .filter((e) => new Date(e.gps_time).getTime() <= through)
-        .sort((a, b) => new Date(b.gps_time) - new Date(a.gps_time));
-    }
-    const items = events.filter((e) => e.type !== 'move' && types.has(e.type));
-    items.sort((a, b) => new Date(b.gps_time) - new Date(a.gps_time));
-    return items;
-  }, [mode, current?.gps_time, track, frame, events, types]);
-
-  const selectedPoint = useMemo(() => {
-    if (selectedId == null) return null;
-    return track.find((p) => p.id === selectedId)
-      ?? events.find((e) => e.id === selectedId)
-      ?? null;
-  }, [selectedId, track, events]);
-
-  const liveStreamItems = useMemo(() => {
-    if (mode !== 'live') return [];
-    return [...events]
-      .filter((e) => e.type !== 'move')
-      .sort((a, b) => new Date(b.gps_time) - new Date(a.gps_time))
-      .slice(0, MAX_LIVE_EVENTS);
-  }, [events, mode]);
-
-  const sidebarVisible = useMemo(
-    () => sidebarItems.slice(0, MAX_SIDEBAR_ITEMS),
-    [sidebarItems]
-  );
-
-  const mapMarkers = useMemo(() => {
-    const items = [];
-    if (mode !== 'live' && current) {
-      const t = new Date(current.gps_time).getTime();
-      if (types.has('move')) {
-        const start = Math.max(0, frame - 200);
-        for (let i = start; i <= frame && i < track.length; i++) {
-          const pt = track[i];
-          if (pt?.lat != null && pt?.lng != null) items.push(pt);
-        }
-      }
-      for (const e of events) {
-        if (
-          types.has(e.type)
-          && e.lat != null
-          && e.lng != null
-          && new Date(e.gps_time).getTime() <= t
-        ) items.push(e);
-      }
-    } else {
-      if (types.has('move')) {
-        const tail = track.length > 300 ? track.slice(-300) : track;
-        for (const pt of tail) {
-          if (pt?.lat != null && pt?.lng != null) items.push(pt);
-        }
-      }
-      for (const e of events) {
-        if (e.type !== 'move' && e.lat != null && e.lng != null) items.push(e);
-      }
-    }
-    return items;
-  }, [track, events, types, mode, current, frame]);
-
-  const selectPoint = useCallback((point) => {
-    setSelectedId(point.id);
+  const selectSession = useCallback((id) => {
+    const session = sessions.find((s) => s.id === id);
+    if (!session) return;
+    setSelectedSessionId(id);
     setPlaying(false);
-    if (mode !== 'replay' || track.length === 0) return;
-    let trackIdx = -1;
-    if (point.type === 'move') {
-      trackIdx = track.findIndex((p) => p.id === point.id);
-    } else {
-      trackIdx = track.findIndex((p) => p.gps_time >= point.gps_time);
-      if (trackIdx < 0) trackIdx = track.length - 1;
-    }
-    if (trackIdx >= 0) setFrame(trackIdx);
-  }, [mode, track]);
+    setFrame(Math.max(0, session.points.length - 1));
+    setLiveFollow(false);
+    setFitRequest({ token: Date.now(), mode: 'active' });
+    setTripsOpen(false);
+  }, [sessions]);
 
-  const toggleType = (type) => {
-    setTypes((prev) => {
-      const next = new Set(prev);
-      if (next.has(type)) next.delete(type);
-      else next.add(type);
-      return next;
-    });
-  };
+  const showAll = useCallback(() => {
+    setLiveFollow(false);
+    setPlaying(false);
+    setFitRequest({ token: Date.now(), mode: 'all' });
+    setTripsOpen(false);
+  }, []);
 
   const applyDateWindow = (days, id) => {
     const { start, end } = windowRange(days, dbRange?.max_time, dbRange?.min_time);
@@ -643,46 +427,31 @@ export default function App() {
     setDateWindow(id);
   };
 
-  const tracker = trackers.find((t) => String(t.id) === String(trackerId));
-  const mapFollow = (mode === 'live' || playing) && liveFollow;
-
-  const liveLastSeen = useMemo(() => {
-    if (mode !== 'live') return null;
-    const times = [];
-    if (tracker?.last_seen) times.push(new Date(tracker.last_seen).getTime());
-    if (current?.gps_time) times.push(new Date(current.gps_time).getTime());
-    if (!times.length) return null;
-    return new Date(Math.max(...times)).toISOString();
-  }, [mode, tracker?.last_seen, current?.gps_time]);
-
-  const loadedMove = types.has('move') ? track.length : 0;
-  const loadedEvents = events.filter((e) => types.has(e.type)).length;
-  const loadedTotal = loadedMove + loadedEvents;
-  const windowTotal = windowStats?.total ?? loadedTotal;
-
   const toolbarProps = {
     trackers, trackerId, setTrackerId, from, setFrom, to, setTo, setDateWindow,
-    mode, types, toggleType, dateWindow, applyDateWindow, loadData, loading,
-    setMode,
+    mode, dateWindow, applyDateWindow, loadData, loading, setMode,
   };
 
-  const eventsProps = {
-    sidebarItems,
-    sidebarVisible,
-    types,
-    track,
-    selectedId,
-    selectedPoint,
-    selectPoint,
+  const tripProps = {
+    sessions,
+    selectedId: selectedSessionId,
+    onSelect: selectSession,
+    onShowAll: showAll,
     mode,
-    replayThrough: mode === 'replay' ? current?.gps_time : null,
-    onItemClick: () => setEventsOpen(false),
+    truncated,
   };
 
   useEffect(() => {
-    document.body.style.overflow = menuOpen || eventsOpen ? 'hidden' : '';
+    document.body.style.overflow = menuOpen || tripsOpen ? 'hidden' : '';
     return () => { document.body.style.overflow = ''; };
-  }, [menuOpen, eventsOpen]);
+  }, [menuOpen, tripsOpen]);
+
+  const selectedWhen = selected ? sessionWhen(selected) : null;
+  const liveExtra = selected
+    ? (nowPlace.moving
+      ? `This trip ${fmtKm(selected.distance_km)}`
+      : `Last trip ${fmtKm(selected.distance_km)} · ${fmtDuration(selected.duration_s)}`)
+    : '';
 
   return (
     <div className="app">
@@ -692,16 +461,15 @@ export default function App() {
         </button>
         <span className="mobile-title">
           TK103B · {mode === 'live' ? (
-            <span className="live-label">Live <span className="live-dot" aria-hidden="true" /></span>
-          ) : 'Replay'}
+            <span className="live-label">Now <span className="live-dot" aria-hidden="true" /></span>
+          ) : 'History'}
         </span>
         <button
           type="button"
-          className={`icon-btn events-toggle ${eventsOpen ? 'on' : ''}`}
-          onClick={() => setEventsOpen((o) => !o)}
-          hidden={mode === 'live'}
+          className={`icon-btn events-toggle ${tripsOpen ? 'on' : ''}`}
+          onClick={() => setTripsOpen((o) => !o)}
         >
-          Events {mode !== 'live' && sidebarItems.length > 0 && `(${sidebarItems.length})`}
+          Trips {sessions.length > 0 && `(${sessions.length})`}
         </button>
       </header>
 
@@ -723,116 +491,102 @@ export default function App() {
         </div>
       )}
 
-      {eventsOpen && mode !== 'live' && (
-        <div className="events-overlay" onClick={() => setEventsOpen(false)}>
+      {tripsOpen && (
+        <div className="events-overlay" onClick={() => setTripsOpen(false)}>
           <aside className="events-panel" onClick={(e) => e.stopPropagation()}>
             <div className="drawer-header">
-              <h2>Events</h2>
-              <button type="button" className="icon-btn" onClick={() => setEventsOpen(false)} aria-label="Close events">✕</button>
+              <h2>Trips</h2>
+              <button type="button" className="icon-btn" onClick={() => setTripsOpen(false)} aria-label="Close trips">✕</button>
             </div>
-            <EventsList {...eventsProps} />
+            <TripList {...tripProps} />
           </aside>
         </div>
       )}
 
-      <div className={`main ${mode === 'live' ? 'main-live' : ''} ${mode === 'live' && !showLiveFeed ? 'main-live-no-feed' : ''}`}>
+      <div className="main">
         <div className="map-wrap">
-          <LiveToasts toasts={toasts} liveTick={liveTick} onDismiss={dismissToast} />
+          <div className="where-card">
+            {mode === 'live' ? (
+              <>
+                <p className="where-kicker">Where is the car</p>
+                <p className={`where-answer where-${nowPlace.moving ? 'moving' : 'parked'}`}>{nowPlace.title}</p>
+                <p className="where-meta">
+                  <span className={`live-age-${latestFix ? liveUpdateFreshness(latestFix.gps_time, liveTick) : 'unknown'}`}>
+                    {nowPlace.detail}
+                  </span>
+                  {liveExtra && ` · ${liveExtra}`}
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="where-kicker">
+                  Where it has been · {sessions.length} trip{sessions.length === 1 ? '' : 's'} · {rangeLabel}
+                </p>
+                <p className="where-answer">{selectedWhen ? selectedWhen.span : 'No trips'}</p>
+                <p className="where-meta">
+                  {selected
+                    ? `${selectedWhen.day} · ${fmtKm(selected.distance_km)} · ${fmtDuration(selected.duration_s)}`
+                    : 'No movement long enough to count as a trip'}
+                </p>
+              </>
+            )}
+          </div>
+          <div className="map-legend" aria-hidden="true">
+            <span><i className="swatch swatch-start" /> Start</span>
+            <span><i className="swatch swatch-path" /> Driven</span>
+          </div>
           <MapView
-            track={replayTrack}
-            boundsTrack={track}
-            markers={mapMarkers}
+            sessions={sessions}
+            activeSessionId={selectedSessionId}
+            revealUntil={revealUntil}
+            fitRequest={fitRequest}
             current={current}
             isLive={mode === 'live'}
-            playing={playing}
-            followEnabled={mapFollow}
+            followEnabled={liveFollow && (mode === 'live' || playing)}
             onUserMove={() => setLiveFollow(false)}
             onRecenter={() => setLiveFollow(true)}
-            selectedId={selectedId}
-            selectedPoint={selectedPoint}
-            onSelectPoint={selectPoint}
-            pointPopup={pointPopup}
+            onSelectSession={selectSession}
           />
         </div>
 
-        {mode === 'live' && showLiveFeed && (
-          <aside className="sidebar live-feed">
-            <LiveEventStream
-              items={liveStreamItems}
-              liveTick={liveTick}
-              highlightIds={highlightIds}
-              selectedId={selectedId}
-              selectPoint={selectPoint}
-              onHideFeed={() => setShowLiveFeed(false)}
-            />
-          </aside>
-        )}
-
-        {mode !== 'live' && (
-          <aside className="sidebar desktop-only">
-            <EventsList {...eventsProps} />
-          </aside>
-        )}
+        <aside className="sidebar desktop-only">
+          <TripList {...tripProps} />
+        </aside>
       </div>
 
       <footer className={`status-bar ${mode === 'live' ? 'status-bar-live' : ''}`}>
         {mode === 'live' ? (
-          liveLastSeen || current ? (
+          latestFix ? (
             <>
               <span className="stat stat-live-primary">
-                Last seen{' '}
-                <strong className={`live-age live-age-${liveUpdateFreshness(liveLastSeen || current?.gps_time, liveTick)}`}>
-                  {fmtRelativeAgo(liveLastSeen || current?.gps_time, liveTick)}
+                {nowPlace.title}
+                {' · '}
+                <strong className={`live-age live-age-${liveUpdateFreshness(latestFix.gps_time, liveTick)}`}>
+                  {fmtRelativeAgo(latestFix.gps_time, liveTick)}
                 </strong>
               </span>
-              {current && (
-                <>
-                  <span className="stat">Speed: <strong>{current.speed ?? 0} km/h</strong></span>
-                  <span className="stat">Heading: <strong>{Math.round(current.angle ?? 0)}°</strong></span>
-                </>
-              )}
               <span className="stat">
                 Map: <strong>{liveFollow ? 'Following' : 'Free pan'}</strong>
               </span>
-              {track.length > 1 && (
-                <span className="stat">
-                  Path: <strong>{track.length} pts</strong>
-                </span>
-              )}
-              <span className="stat">
-                Events: <strong>{liveStreamItems.length}</strong>
-                {!showLiveFeed && (
-                  <>
-                    {' · '}
-                    <button type="button" className="link-btn" onClick={() => setShowLiveFeed(true)}>
-                      Show feed
-                    </button>
-                  </>
-                )}
-              </span>
             </>
           ) : (
-            <span className="stat">Waiting for position…</span>
+            <span className="stat">Waiting for a position…</span>
           )
         ) : (
           <>
             {current ? (
-              <>
-                <span className="stat">Time: <strong>{fmtTime(current.gps_time)}</strong></span>
-                <span className="stat">Speed: <strong>{current.speed ?? 0} km/h</strong></span>
-                <span className="stat">Heading: <strong>{Math.round(current.angle ?? 0)}°</strong></span>
-                <span className="stat">Type: <strong>{current.type}</strong></span>
-              </>
+              <span className="stat">Time: <strong>{fmtTime(current.gps_time)}</strong></span>
             ) : (
-              <span className="stat">No position data</span>
+              <span className="stat">Pick a trip to replay it</span>
             )}
-            {track.length > 0 && (
+            {replayPoints.length > 1 && (
               <div className="replay-controls">
                 <button
                   type="button"
                   className="play-btn"
                   onClick={() => {
                     setPlaying((p) => {
+                      if (!p && frame >= replayPoints.length - 1) setFrame(0);
                       if (!p) setLiveFollow(true);
                       return !p;
                     });
@@ -857,26 +611,12 @@ export default function App() {
                   className="timeline"
                   type="range"
                   min={0}
-                  max={Math.max(0, track.length - 1)}
-                  value={frame}
+                  max={Math.max(0, replayPoints.length - 1)}
+                  value={Math.min(frame, Math.max(0, replayPoints.length - 1))}
                   onChange={(e) => { setFrame(Number(e.target.value)); setPlaying(false); }}
                 />
-                <span className="stat frame-counter">{frame + 1} / {track.length}</span>
+                <span className="stat frame-counter">{Math.min(frame + 1, replayPoints.length)} / {replayPoints.length}</span>
               </div>
-            )}
-            {playing && (
-              <span className="stat">
-                Map: <strong>{liveFollow ? 'Following' : 'Free pan'}</strong>
-              </span>
-            )}
-            {windowStats && (
-              <span className="stat">
-                Window: <strong>{windowTotal.toLocaleString()} pts</strong>
-                {loadedTotal < windowTotal && ` (${loadedTotal.toLocaleString()} loaded)`}
-              </span>
-            )}
-            {tracker?.last_seen && (
-              <span className="stat">Last seen: <strong>{fmtShort(tracker.last_seen)}</strong></span>
             )}
           </>
         )}

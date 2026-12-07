@@ -36,6 +36,22 @@ export function fmtTime(iso) {
   return new Date(iso).toLocaleString();
 }
 
+export function fmtKm(km) {
+  const n = Number(km);
+  if (!Number.isFinite(n)) return '—';
+  if (n < 1) return `${Math.round(n * 1000)} m`;
+  return `${n.toFixed(n < 10 ? 1 : 0)} km`;
+}
+
+export function fmtDuration(sec) {
+  const minutes = Math.round(Math.max(0, Number(sec) || 0) / 60);
+  if (minutes < 1) return 'under a minute';
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const rem = minutes % 60;
+  return rem ? `${hours} h ${rem} min` : `${hours} h`;
+}
+
 export function fmtShort(iso) {
   if (!iso) return '—';
   const d = new Date(iso);

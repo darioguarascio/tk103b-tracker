@@ -1,13 +1,15 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { eventColor } from './api';
-import { segmentTrack, isPlausibleStep } from './geo';
 
-const MIN_POINT_ZOOM = 14;
-const MAX_POINT_MARKERS = 400;
 const MARKER_SIZE = 24;
 const MARKER_SIZE_LIVE = 32;
+const REFERENCE_ZOOM = 13;
+
+function referenceZoom(zoom) {
+  if (zoom < 11) return 12;
+  return Math.min(zoom, REFERENCE_ZOOM);
+}
 
 function normalizeHeading(angle) {
   const n = Number(angle);
@@ -45,103 +47,115 @@ function createVehicleIcon(current, live) {
   });
 }
 
-function eventIcon(type, selected) {
-  const color = eventColor(type);
-  const size = selected ? 12 : 10;
-  return L.divIcon({
-    className: 'event-marker',
-    html: `<div style="width:${size}px;height:${size}px;border-radius:50%;background:${color};border:2px solid #fff;box-shadow:${selected ? '0 0 8px rgba(255,255,255,.8)' : 'none'}"></div>`,
-    iconSize: [size, size],
-    iconAnchor: [size / 2, size / 2],
+function latlngsOf(points) {
+  return (points || [])
+    .filter((p) => p && p.lat != null && p.lng != null)
+    .map((p) => [Number(p.lat), Number(p.lng)]);
+}
+
+function addLine(layer, points, style, onClick) {
+  const latlngs = latlngsOf(points);
+  if (latlngs.length < 2) return;
+  const line = L.polyline(latlngs, {
+    lineCap: 'round',
+    lineJoin: 'round',
+    ...style,
   });
+  if (onClick) line.on('click', onClick);
+  line.addTo(layer);
 }
 
-function pointsInBounds(points, bounds, max) {
-  const inside = points.filter(
-    (p) => p && p.lat != null && p.lng != null && bounds.contains([p.lat, p.lng])
-  );
-  if (inside.length <= max) return inside;
-  const step = Math.ceil(inside.length / max);
-  return inside.filter((_, i) => i % step === 0);
+function splitRevealed(points, revealUntil) {
+  if (!revealUntil || !points?.length) return { traveled: points || [], rest: [] };
+  const limit = new Date(revealUntil).getTime();
+  let cut = points.findIndex((p) => new Date(p.gps_time).getTime() > limit);
+  if (cut < 0) return { traveled: points, rest: [] };
+  if (cut === 0) cut = 1;
+  return {
+    traveled: points.slice(0, cut),
+    rest: points.slice(cut - 1),
+  };
 }
 
-function addSegmentLines(layer, a, b) {
-  if (!a || !b || a.lat == null || a.lng == null || b.lat == null || b.lng == null) return;
-  const latlngs = [[a.lat, a.lng], [b.lat, b.lng]];
-  L.polyline(latlngs, { color: '#3b82f6', weight: 4, opacity: 0.7 }).addTo(layer);
-  L.polyline(latlngs, { color: '#60a5fa', weight: 2, opacity: 0.4, dashArray: '4 8' }).addTo(layer);
-}
-
-function drawTrackSegments(layer, track) {
+function drawSessions(layer, sessions, activeId, revealUntil, onSelect) {
   layer.clearLayers();
-  const segments = segmentTrack(track);
-  for (const seg of segments) {
-    if (seg.length < 2) continue;
-    const latlngs = seg.map((p) => [p.lat, p.lng]);
-    L.polyline(latlngs, { color: '#3b82f6', weight: 4, opacity: 0.7 }).addTo(layer);
-    L.polyline(latlngs, { color: '#60a5fa', weight: 2, opacity: 0.4, dashArray: '4 8' }).addTo(layer);
+  for (const session of sessions || []) {
+    const active = session.id === activeId;
+    const select = () => onSelect?.(session.id);
+    if (!active) {
+      addLine(layer, session.points, { color: '#64748b', weight: 3, opacity: 0.55 }, select);
+      continue;
+    }
+
+    const { traveled, rest } = splitRevealed(session.points, revealUntil);
+    addLine(layer, rest, { color: '#64748b', weight: 3, opacity: 0.45 }, select);
+    addLine(layer, traveled, { color: '#93c5fd', weight: 4, opacity: 0.95 }, select);
+
+    const start = session.points?.[0];
+    if (start?.lat != null) {
+      L.circleMarker([Number(start.lat), Number(start.lng)], {
+        radius: 6,
+        color: '#ffffff',
+        weight: 2,
+        fillColor: '#16a34a',
+        fillOpacity: 1,
+      }).bindTooltip('Trip start', { direction: 'top' }).addTo(layer);
+    }
   }
 }
 
-function appendTrackSegment(layer, a, b) {
-  if (!isPlausibleStep(a, b)) return;
-  addSegmentLines(layer, a, b);
-}
-
 export default function MapView({
-  track,
-  boundsTrack,
-  markers,
+  sessions,
+  activeSessionId,
+  revealUntil,
+  fitRequest,
   current,
   isLive,
-  playing,
   followEnabled,
   onUserMove,
   onRecenter,
-  selectedId,
-  selectedPoint,
-  onSelectPoint,
-  pointPopup,
+  onSelectSession,
 }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
   const trackLayerRef = useRef(null);
-  const pointsLayerRef = useRef(null);
   const markerRef = useRef(null);
-  const fittedKeyRef = useRef('');
-  const markersRef = useRef(markers);
-  const onSelectRef = useRef(onSelectPoint);
-  const popupRef = useRef(pointPopup);
-  const selectedRef = useRef(selectedId);
-  const liveDrawnLenRef = useRef(0);
-  const liveDrawnHeadRef = useRef(null);
-  const prevFollowLiveRef = useRef(false);
   const suppressPanRef = useRef(false);
   const followRef = useRef(false);
   const onUserMoveRef = useRef(onUserMove);
+  const onSelectRef = useRef(onSelectSession);
+  const fittedTokenRef = useRef(0);
 
   onUserMoveRef.current = onUserMove;
-  const followLive = isLive;
+  onSelectRef.current = onSelectSession;
   const followPosition = followEnabled;
   followRef.current = followPosition;
-
-  markersRef.current = markers;
-  onSelectRef.current = onSelectPoint;
-  popupRef.current = pointPopup;
-  selectedRef.current = selectedId;
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
-    const map = L.map(containerRef.current, { zoomControl: true }).setView([45.46, 9.19], 6);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; OpenStreetMap',
-      maxZoom: 19,
+    const map = L.map(containerRef.current, {
+      zoomControl: false,
+      maxZoom: REFERENCE_ZOOM,
+      minZoom: 3,
+    }).setView([45.46, 9.19], 6);
+    L.control.zoom({ position: 'topright' }).addTo(map);
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap &copy; CARTO',
+      subdomains: 'abcd',
+      maxZoom: REFERENCE_ZOOM,
+      minZoom: 3,
+      updateWhenIdle: true,
+      updateWhenZooming: false,
+      keepBuffer: 0,
     }).addTo(map);
 
     trackLayerRef.current = L.layerGroup().addTo(map);
-    pointsLayerRef.current = L.layerGroup().addTo(map);
-    markerRef.current = L.marker([45.46, 9.19], { icon: createVehicleIcon(null, false) }).addTo(map);
+    markerRef.current = L.marker([45.46, 9.19], {
+      icon: createVehicleIcon(null, false),
+      opacity: 0,
+      interactive: false,
+    }).addTo(map);
     mapRef.current = map;
 
     const resize = () => map.invalidateSize();
@@ -149,51 +163,6 @@ export default function MapView({
     ro.observe(containerRef.current);
     window.addEventListener('orientationchange', resize);
     setTimeout(resize, 100);
-
-    const refreshPoints = () => {
-      const layer = pointsLayerRef.current;
-      const pts = markersRef.current;
-      if (!layer || !map || !pts.length) {
-        layer?.clearLayers();
-        return;
-      }
-
-      layer.clearLayers();
-      const bounds = map.getBounds();
-      const zoom = map.getZoom();
-      const visible = pointsInBounds(pts, bounds, MAX_POINT_MARKERS);
-      const toShow = zoom >= MIN_POINT_ZOOM
-        ? visible
-        : visible.filter((p) => p.type !== 'move');
-
-      for (const p of toShow) {
-        if (!p || p.lat == null || p.lng == null) continue;
-        const isMove = p.type === 'move';
-        const selected = p.id === selectedRef.current;
-        const m = isMove
-          ? L.circleMarker([p.lat, p.lng], {
-              radius: selected ? 7 : 5,
-              color: '#fff',
-              weight: selected ? 2 : 1,
-              fillColor: eventColor(p.type),
-              fillOpacity: 0.9,
-            })
-          : L.marker([p.lat, p.lng], { icon: eventIcon(p.type, selected) });
-
-        m.bindPopup(popupRef.current(p));
-        m.on('click', () => onSelectRef.current?.(p));
-        m.addTo(layer);
-        if (p.id === selectedRef.current) {
-          m.openPopup();
-          if (!followRef.current) {
-            map.panTo([p.lat, p.lng], { animate: true });
-          }
-        }
-      }
-    };
-
-    map.on('zoomend moveend', refreshPoints);
-    map._refreshPoints = refreshPoints;
 
     const onDragStart = () => {
       if (!suppressPanRef.current && followRef.current) onUserMoveRef.current?.();
@@ -210,7 +179,6 @@ export default function MapView({
     return () => {
       ro.disconnect();
       window.removeEventListener('orientationchange', resize);
-      map.off('zoomend moveend', refreshPoints);
       map.off('dragstart', onDragStart);
       map.off('zoomstart', onZoomStart);
       map.remove();
@@ -221,61 +189,14 @@ export default function MapView({
   useEffect(() => {
     const trackLayer = trackLayerRef.current;
     if (!trackLayer) return;
-
-    if (followLive) {
-      if (!prevFollowLiveRef.current) {
-        trackLayer.clearLayers();
-        liveDrawnLenRef.current = 0;
-        liveDrawnHeadRef.current = track[0]?.id ?? null;
-        prevFollowLiveRef.current = true;
-        for (let i = 1; i < track.length; i++) {
-          appendTrackSegment(trackLayer, track[i - 1], track[i]);
-        }
-        liveDrawnLenRef.current = track.length;
-        return;
-      }
-
-      const headId = track[0]?.id ?? null;
-      const reset = track.length < liveDrawnLenRef.current
-        || (liveDrawnHeadRef.current != null && headId !== liveDrawnHeadRef.current);
-
-      if (reset) {
-        trackLayer.clearLayers();
-        liveDrawnLenRef.current = 0;
-        liveDrawnHeadRef.current = headId;
-        for (let i = 1; i < track.length; i++) {
-          appendTrackSegment(trackLayer, track[i - 1], track[i]);
-        }
-        liveDrawnLenRef.current = track.length;
-        return;
-      }
-
-      while (liveDrawnLenRef.current < track.length) {
-        const i = liveDrawnLenRef.current;
-        if (i > 0) appendTrackSegment(trackLayer, track[i - 1], track[i]);
-        liveDrawnLenRef.current += 1;
-      }
-      if (liveDrawnHeadRef.current == null) liveDrawnHeadRef.current = headId;
-      return;
-    }
-
-    prevFollowLiveRef.current = false;
-    liveDrawnLenRef.current = 0;
-    liveDrawnHeadRef.current = null;
-    drawTrackSegments(trackLayer, track);
-  }, [track, followLive]);
-
-  useEffect(() => {
-    mapRef.current?._refreshPoints?.();
-  }, [markers, selectedId]);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || followPosition || !selectedPoint || selectedPoint.lat == null || selectedPoint.lng == null) {
-      return;
-    }
-    map.panTo([selectedPoint.lat, selectedPoint.lng], { animate: true });
-  }, [selectedPoint?.id, followPosition, selectedPoint?.lat, selectedPoint?.lng]);
+    drawSessions(
+      trackLayer,
+      sessions,
+      activeSessionId,
+      revealUntil,
+      (id) => onSelectRef.current?.(id),
+    );
+  }, [sessions, activeSessionId, revealUntil]);
 
   useEffect(() => {
     const marker = markerRef.current;
@@ -286,15 +207,20 @@ export default function MapView({
   useEffect(() => {
     const map = mapRef.current;
     const marker = markerRef.current;
-    if (!map || !marker || !current || current.lat == null || current.lng == null) return;
+    if (!map || !marker) return;
+    if (!current || current.lat == null || current.lng == null) {
+      marker.setOpacity(0);
+      return;
+    }
 
+    marker.setOpacity(1);
     marker.setLatLng([current.lat, current.lng]);
     if (followPosition) {
       suppressPanRef.current = true;
-      map.setView([current.lat, current.lng], Math.max(map.getZoom(), 14), { animate: true });
+      map.setView([current.lat, current.lng], referenceZoom(map.getZoom()), { animate: true });
       map.once('moveend', () => { suppressPanRef.current = false; });
     }
-  }, [current, followPosition]);
+  }, [current?.lat, current?.lng, current?.gps_time, followPosition]);
 
   const handleRecenter = () => {
     const map = mapRef.current;
@@ -303,34 +229,28 @@ export default function MapView({
     if (!map || !marker) return;
     const latLng = marker.getLatLng();
     suppressPanRef.current = true;
-    map.setView(latLng, Math.max(map.getZoom(), 14), { animate: true });
+    map.setView(latLng, referenceZoom(map.getZoom()), { animate: true });
     map.once('moveend', () => { suppressPanRef.current = false; });
   };
 
   useEffect(() => {
     const map = mapRef.current;
-    const fit = boundsTrack ?? track;
-    if (!map || fit.length === 0 || followPosition) return;
+    if (!map || !fitRequest?.token || followPosition) return;
+    if (fittedTokenRef.current === fitRequest.token) return;
 
-    const key = `${fit.length}:${fit[0]?.id}:${fit[fit.length - 1]?.id}`;
-    if (fittedKeyRef.current === key) return;
-    fittedKeyRef.current = key;
-
-    const latlngs = fit
-      .filter((p) => p && p.lat != null && p.lng != null)
-      .map((p) => [p.lat, p.lng]);
+    const source = fitRequest.mode === 'active'
+      ? (sessions || []).filter((s) => s.id === activeSessionId)
+      : (sessions || []);
+    const latlngs = source.flatMap((s) => latlngsOf(s.points));
     if (latlngs.length === 0) return;
+    fittedTokenRef.current = fitRequest.token;
     const bounds = L.latLngBounds(latlngs);
-    if (bounds.isValid()) {
-      map.fitBounds(bounds, { padding: [40, 40], maxZoom: 16 });
-      setTimeout(() => {
-        map.invalidateSize();
-        map._refreshPoints?.();
-      }, 50);
-    }
-  }, [boundsTrack, track, followPosition]);
+    if (!bounds.isValid()) return;
+    map.fitBounds(bounds, { padding: [48, 48], maxZoom: REFERENCE_ZOOM });
+    setTimeout(() => map.invalidateSize(), 50);
+  }, [fitRequest, sessions, activeSessionId, followPosition]);
 
-  const showRecenter = (isLive || playing) && !followEnabled;
+  const showRecenter = isLive && !followEnabled;
 
   return (
     <div className="map-container">

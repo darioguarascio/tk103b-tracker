@@ -1,10 +1,13 @@
 const express = require('express');
 const { query } = require('../db');
-const { filterPlausiblePositions, isPlausibleStep, isStationaryMove } = require('../geo');
+const { filterPlausiblePositions, buildSessions } = require('../geo');
 
 const router = express.Router();
 
 const EVENT_TYPES = ['move', 'acc alarm', 'sensor alarm', 'acc off', 'acc on', 'tracker', 'ac alarm'];
+const PATH_TYPES = ['move', 'tracker'];
+const SESSION_POINT_CAP = 80000;
+const SAMPLE_SECONDS = 60;
 
 router.get('/trackers', async (_req, res) => {
   const { rows } = await query(`
@@ -120,6 +123,70 @@ router.get('/events', async (req, res) => {
   res.json(filterPlausiblePositions([...rows].reverse()).reverse());
 });
 
+router.get('/sessions', async (req, res) => {
+  const { tracker_id: trackerId, from, to } = req.query;
+  if (!trackerId) return res.status(400).json({ error: 'tracker_id required' });
+
+  try {
+    const params = [trackerId, PATH_TYPES];
+    const conditions = [
+      'tracker_id = $1',
+      'coords IS NOT NULL',
+      'type = ANY($2)',
+    ];
+    if (from) {
+      params.push(from);
+      conditions.push(`gps_time >= $${params.length}`);
+    }
+    if (to) {
+      params.push(to);
+      conditions.push(`gps_time <= $${params.length}`);
+    }
+
+    const { rows } = await query(`
+      SELECT id, gps_time, type, speed, angle, lat, lng
+      FROM (
+        SELECT id, gps_time, type, speed, angle, lat, lng
+        FROM (
+          SELECT DISTINCT ON (bucket)
+            id, gps_time, type, speed, angle,
+            ST_Y(coords) AS lat, ST_X(coords) AS lng, bucket
+          FROM (
+            SELECT id, gps_time, type, speed, angle, coords,
+                   to_timestamp(floor(extract(epoch FROM gps_time) / ${SAMPLE_SECONDS}) * ${SAMPLE_SECONDS}) AS bucket
+            FROM car
+            WHERE ${conditions.join(' AND ')}
+          ) sampled
+          ORDER BY bucket, gps_time
+        ) thinned
+        ORDER BY gps_time DESC
+        LIMIT ${SESSION_POINT_CAP}
+      ) recent
+      ORDER BY gps_time ASC
+    `, params);
+
+    const latestParams = [trackerId];
+    const { rows: latestRows } = await query(`
+      SELECT id, gps_time, type, speed, angle,
+             ST_Y(coords) AS lat, ST_X(coords) AS lng
+      FROM car
+      WHERE tracker_id = $1 AND coords IS NOT NULL
+      ORDER BY gps_time DESC
+      LIMIT 1
+    `, latestParams);
+
+    const latest = latestRows[0] || null;
+    res.json({
+      sessions: buildSessions(rows),
+      latest,
+      truncated: rows.length >= SESSION_POINT_CAP,
+    });
+  } catch (err) {
+    console.error('sessions error', err);
+    res.status(500).json({ error: 'sessions failed' });
+  }
+});
+
 router.get('/stats', async (req, res) => {
   const trackerId = req.query.tracker_id;
   const params = [];
@@ -165,6 +232,20 @@ router.get('/range', async (req, res) => {
   res.json(rows[0]);
 });
 
+async function maxCarId(trackerId) {
+  const params = [];
+  let where = '';
+  if (trackerId) {
+    params.push(trackerId);
+    where = 'WHERE tracker_id = $1';
+  }
+  const { rows } = await query(
+    `SELECT COALESCE(MAX(id), 0)::int AS id FROM car ${where}`,
+    params,
+  );
+  return rows[0].id;
+}
+
 async function fetchLiveRows(trackerId, sinceId) {
   const params = [sinceId];
   let filter = 'c.id > $1';
@@ -194,8 +275,13 @@ router.get('/live/poll', async (req, res) => {
   try {
     const trackerId = req.query.tracker_id;
     const sinceId = parseInt(req.query.since_id || '0', 10);
+    if (!sinceId) {
+      const cursor = await maxCarId(trackerId);
+      return res.json({ cursor, rows: [] });
+    }
     const rows = await fetchLiveRows(trackerId, sinceId);
-    res.json(rows);
+    const cursor = rows.length ? rows[rows.length - 1].id : sinceId;
+    res.json({ cursor, rows });
   } catch (err) {
     console.error('live poll error', err);
     res.status(500).json({ error: 'poll failed' });
@@ -210,6 +296,13 @@ router.get('/live', async (req, res) => {
 
   const trackerId = req.query.tracker_id;
   let lastId = parseInt(req.query.since_id || '0', 10);
+  if (!lastId) {
+    try {
+      lastId = await maxCarId(trackerId);
+    } catch (err) {
+      console.error('live cursor error', err);
+    }
+  }
 
   const send = (row) => {
     res.write(`data: ${JSON.stringify(row)}\n\n`);
