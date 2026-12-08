@@ -31,6 +31,23 @@ test('pointsFor keeps sightings and the newer cache fix', () => {
   assert.equal(points[0].type, 'tracker');
 });
 
+test('a short move in one day stays on the tag path', () => {
+  const points = pointsFor(null, {
+    entries: [
+      { recordedAt: '2026-12-08T08:00:00Z', latitude: 45.49, longitude: 9.15 },
+      { recordedAt: '2026-12-08T10:00:00Z', latitude: 45.4904, longitude: 9.15 },
+    ],
+  });
+  const sessions = buildSessions(points, {
+    gapMs: 24 * 60 * 60 * 1000,
+    allowShort: true,
+    stepKm: 0.05,
+    keepEnd: true,
+  });
+  assert.equal(sessions.length, 1);
+  assert.equal(sessions[0].points.length, 2);
+});
+
 test('sparse sightings in one day become one track', () => {
   const points = pointsFor(null, {
     entries: [

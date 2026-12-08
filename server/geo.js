@@ -156,7 +156,7 @@ function sessionFromPoints(points, { allowShort = false } = {}) {
   };
 }
 
-function buildSessions(points, { gapMs = SESSION_GAP_MS, allowShort = false } = {}) {
+function buildSessions(points, { gapMs = SESSION_GAP_MS, allowShort = false, stepKm = PATH_STEP_KM, keepEnd = false } = {}) {
   const sorted = (points || [])
     .map(normalizePoint)
     .filter(Boolean)
@@ -165,12 +165,17 @@ function buildSessions(points, { gapMs = SESSION_GAP_MS, allowShort = false } = 
   const sessions = [];
   let batch = [];
   let anchor = null;
+  let tail = null;
 
   const flush = () => {
+    if (keepEnd && tail && batch.length && batch[batch.length - 1] !== tail) {
+      if (haversineKm(batch[batch.length - 1], tail) >= 0.02) batch.push(tail);
+    }
     const session = sessionFromPoints(batch, { allowShort });
     if (session) sessions.push(session);
     batch = [];
     anchor = null;
+    tail = null;
   };
 
   for (const point of sorted) {
@@ -191,8 +196,9 @@ function buildSessions(points, { gapMs = SESSION_GAP_MS, allowShort = false } = 
       continue;
     }
 
+    tail = point;
     const last = batch[batch.length - 1];
-    if (!last || haversineKm(last, point) >= PATH_STEP_KM) batch.push(point);
+    if (!last || haversineKm(last, point) >= stepKm) batch.push(point);
     if (jump >= MOVE_ANCHOR_KM) anchor = point;
   }
 

@@ -133,7 +133,12 @@ async function sessions(trackerId, from, to) {
   const points = await pointsForTracker(trackerId);
   const rows = points.filter((point) => inWindow(point, from, to));
   return {
-    sessions: buildSessions(rows, { gapMs: ITAG_GAP_MS, allowShort: true }),
+    sessions: buildSessions(rows, {
+      gapMs: ITAG_GAP_MS,
+      allowShort: true,
+      stepKm: 0.05,
+      keepEnd: true,
+    }),
     latest: points[points.length - 1] || null,
     truncated: false,
   };
