@@ -150,7 +150,7 @@ function FleetList({ trackers, nowMs, onOpen }) {
         <h3>Trackers ({trackers.length})</h3>
       </div>
       <p className="sidebar-summary">
-        Last known place of each tracker. Open one to see its path.
+        Last known place of each tracker. Point at a pin for its name, or open one to see its path.
       </p>
       <div className="event-list">
         {trackers.map((tracker) => {
@@ -965,7 +965,7 @@ export default function App() {
             <span className="last-known-label">Last known —</span>
           )}
         </span>
-        {!overview && latestFix ? (
+        {overview ? null : latestFix ? (
           <>
             <span className="stat stat-live-primary">{nowPlace.title}</span>
             {trackerKind === 'itag' && latestFix.battery && (

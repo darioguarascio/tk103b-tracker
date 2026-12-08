@@ -159,7 +159,6 @@ function drawPlaces(layer, places, onSelect) {
       keyboard: true,
     });
     marker.bindTooltip(group.members.map((member) => escapeHtml(member.label)).join('<br>'), {
-      permanent: true,
       direction: 'top',
       offset: [0, -8],
       className: 'place-label',
