@@ -16,16 +16,18 @@ test('displayName prefers the names file', () => {
 
 test('pointsFor keeps sightings and the newer cache fix', () => {
   const points = pointsFor(
-    { lastUpdate: '2026-10-07T12:00:00Z', latitude: 45.5, longitude: 9.2 },
+    { lastUpdate: '2026-10-07T12:00:00Z', latitude: 45.5, longitude: 9.2, battery: 'Low' },
     {
       entries: [
-        { recordedAt: '2026-10-07T08:00:00Z', latitude: 45.4, longitude: 9.1 },
-        { recordedAt: '2026-10-07T08:00:00Z', latitude: 45.4, longitude: 9.1 },
+        { recordedAt: '2026-10-07T08:00:00Z', latitude: 45.4, longitude: 9.1, battery: 'Full' },
+        { recordedAt: '2026-10-07T08:00:00Z', latitude: 45.4, longitude: 9.1, battery: 'Full' },
       ],
     },
   );
   assert.equal(points.length, 2);
   assert.equal(points[1].lat, 45.5);
+  assert.equal(points[0].battery, 'Full');
+  assert.equal(points[1].battery, 'Low');
   assert.equal(points[0].type, 'tracker');
 });
 

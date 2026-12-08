@@ -392,6 +392,7 @@ export default function App() {
       speed: tracker.last_speed,
       angle: tracker.last_angle,
       type: tracker.last_type,
+      battery: tracker.battery || null,
     });
     setFitRequest({ token: Date.now(), mode: 'latest' });
   }, [trackers]);
@@ -613,6 +614,7 @@ export default function App() {
               <span className={`live-age-${latestFix ? liveUpdateFreshness(latestFix.gps_time, liveTick, clockAhead) : 'unknown'}`}>
                 {nowPlace.detail}
               </span>
+              {trackerKind === 'itag' && latestFix?.battery && ` · Battery ${latestFix.battery}`}
               {liveExtra && ` · ${liveExtra}`}
             </p>
           </div>
@@ -690,6 +692,9 @@ export default function App() {
         {latestFix ? (
           <>
             <span className="stat stat-live-primary">{nowPlace.title}</span>
+            {trackerKind === 'itag' && latestFix.battery && (
+              <span className="stat">Battery: <strong>{latestFix.battery}</strong></span>
+            )}
             <span className="stat">
               Map: <strong>{liveFollow ? 'Following' : 'Free pan'}</strong>
             </span>

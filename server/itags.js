@@ -31,7 +31,7 @@ function displayName(tag, names) {
   return names?.[key] || tag.name || key || 'AirTag';
 }
 
-function pointAt(ms, lat, lng) {
+function pointAt(ms, lat, lng, battery) {
   return {
     id: ms,
     gps_time: new Date(ms).toISOString(),
@@ -40,24 +40,31 @@ function pointAt(ms, lat, lng) {
     type: 'tracker',
     speed: 0,
     angle: 0,
+    battery: battery || null,
   };
 }
 
 function pointsFor(tag, historyTag) {
   const points = [];
-  const seen = new Set();
-  const push = (ms, lat, lng) => {
-    if (!Number.isFinite(ms) || lat == null || lng == null || seen.has(ms)) return;
+  const seen = new Map();
+  const push = (ms, lat, lng, battery) => {
+    if (!Number.isFinite(ms) || lat == null || lng == null) return;
     const latN = Number(lat);
     const lngN = Number(lng);
     if (!Number.isFinite(latN) || !Number.isFinite(lngN)) return;
-    seen.add(ms);
-    points.push(pointAt(ms, latN, lngN));
+    const existing = seen.get(ms);
+    if (existing) {
+      if (battery && !existing.battery) existing.battery = battery;
+      return;
+    }
+    const point = pointAt(ms, latN, lngN, battery);
+    seen.set(ms, point);
+    points.push(point);
   };
   for (const entry of historyTag?.entries || []) {
-    push(Date.parse(entry.recordedAt), entry.latitude, entry.longitude);
+    push(Date.parse(entry.recordedAt), entry.latitude, entry.longitude, entry.battery);
   }
-  if (tag) push(Date.parse(tag.lastUpdate), tag.latitude, tag.longitude);
+  if (tag) push(Date.parse(tag.lastUpdate), tag.latitude, tag.longitude, tag.battery);
   points.sort((a, b) => a.id - b.id);
   return points;
 }
@@ -109,6 +116,7 @@ async function listTrackers() {
       last_type: 'tracker',
       last_speed: 0,
       last_angle: 0,
+      battery: last?.battery || tag.battery || null,
     });
   }
   trackers.sort((a, b) => String(a.label).localeCompare(String(b.label)));
