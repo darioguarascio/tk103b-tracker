@@ -22,6 +22,7 @@ import { disablePush, iosNeedsInstall, syncPush } from './push';
 import {
   DATE_WINDOWS,
   advancePlaybackFrame,
+  ITAG_SAME_PLACE_KM,
   extendSessions,
   tripColor,
   presetWindow,
@@ -65,14 +66,10 @@ function whereNow(fix, nowMs, aheadMs = TRACKER_CLOCK_AHEAD_MS, kind = 'gps') {
   if (!at) return { title: 'No position yet', detail: 'Waiting for the tracker' };
   const age = nowMs - at.getTime();
   const speed = Number(fix.speed) || 0;
-  const withCar = Boolean(fix?.with_car);
-  const moving = (kind !== 'itag' || withCar) && speed >= 4 && age >= 0 && age < 3 * 60 * 1000;
-  let title = moving ? `Moving · ${Math.round(speed)} km/h` : 'Parked';
-  if (withCar) title = moving ? `In the car · ${Math.round(speed)} km/h` : 'In the car';
-  else if (kind === 'itag') title = 'Last sighting';
+  const moving = kind !== 'itag' && speed >= 4 && age >= 0 && age < 3 * 60 * 1000;
   return {
     moving,
-    title,
+    title: kind === 'itag' ? 'Last sighting' : (moving ? `Moving · ${Math.round(speed)} km/h` : 'Parked'),
     detail: fmtAge(fix.gps_time, nowMs, aheadMs),
   };
 }
@@ -130,6 +127,12 @@ function fmtPoints(count) {
   return n === 1 ? '1 point' : `${n} points`;
 }
 
+function fmtPolls(count) {
+  const n = Number(count);
+  if (!Number.isFinite(n) || n < 1) return '';
+  return n === 1 ? '1 poll' : `${n} polls`;
+}
+
 function TripList({
   sessions,
   selectedId,
@@ -146,10 +149,9 @@ function TripList({
   applyDateWindow,
   onUserRange,
   loading,
-  inCar,
 }) {
   const listed = [...sessions].reverse();
-  const noun = kind === 'itag' && !inCar ? 'Sightings' : 'Trips';
+  const noun = kind === 'itag' ? 'Sightings' : 'Trips';
   return (
     <>
       <div className="trip-range">
@@ -189,11 +191,9 @@ function TripList({
       <p className="sidebar-summary">
         {loading
           ? 'Loading…'
-          : (inCar
-            ? 'This tag is in the car. Trips follow the GPS tracker. A crowd report far from the car is left out.'
-            : (kind === 'itag'
-              ? 'Each track is a day of reports. A tag only updates when a nearby phone sees it.'
-              : 'Pick a trip to see where it went. Time parked in one place is listed from its start until it left.'))}
+          : (kind === 'itag'
+            ? 'Polls that stay in one place are listed together, with how many and for how long.'
+            : 'Pick a trip to see where it went. Time parked in one place is listed from its start until it left.')}
       </p>
       {truncated && (
         <p className="sidebar-summary">This range is too large. Narrow the dates to see every trip.</p>
@@ -216,9 +216,12 @@ function TripList({
               </span>
               <span className="session-span">{when.span}</span>
               <span className="session-stats">
-                {(session.kind === 'park'
-                  ? ['Parked', fmtDuration(session.duration_s), fmtPoints(session.point_count ?? session.points?.length)]
-                  : [fmtKm(session.distance_km), fmtDuration(session.duration_s), fmtPoints(session.point_count ?? session.points?.length)]
+                {(kind === 'itag' && session.kind === 'park'
+                  ? ['Parked', session.duration_s >= 60 ? fmtDuration(session.duration_s) : '', fmtPolls(session.point_count ?? session.points?.length)]
+                  : (session.kind === 'park'
+                    ? ['Parked', fmtDuration(session.duration_s), fmtPoints(session.point_count ?? session.points?.length)]
+                    : [fmtKm(session.distance_km), fmtDuration(session.duration_s), kind === 'itag' ? fmtPolls(session.point_count ?? session.points?.length) : fmtPoints(session.point_count ?? session.points?.length)]
+                  )
                 ).filter(Boolean).join(' · ')}
               </span>
             </button>
@@ -243,7 +246,6 @@ export default function App() {
   const [truncated, setTruncated] = useState(false);
   const [loading, setLoading] = useState(false);
   const [dateWindow, setDateWindow] = useState('1w');
-  const [tagInCar, setTagInCar] = useState(false);
   const [selectedSessionId, setSelectedSessionId] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [tripsOpen, setTripsOpen] = useState(false);
@@ -315,7 +317,6 @@ export default function App() {
     sessionsRef.current = next;
     setSessions(next);
     setLatestFix(data.latest || null);
-    setTagInCar(Boolean(data.in_car));
     setTruncated(Boolean(data.truncated));
     const last = next[next.length - 1] || null;
     setSelectedSessionId(last?.id ?? null);
@@ -359,11 +360,17 @@ export default function App() {
     const applyRows = (rows) => {
       if (!rows?.length) return;
       const range = rangeRef.current;
-      const inRange = rows.filter((row) => !row.with_car && pointInRange(row.gps_time, range.from, range.to, range.clockAhead));
+      const inRange = rows.filter((row) => pointInRange(row.gps_time, range.from, range.to, range.clockAhead));
       let currentSessions = sessionsRef.current;
       if (inRange.length && currentSessions.length) {
         currentSessions = inRange.reduce(
-          (acc, row) => extendSessions(acc, row, Date.now(), sessionGap),
+          (acc, row) => extendSessions(
+            acc,
+            row,
+            Date.now(),
+            sessionGap,
+            trackerKind === 'itag' ? ITAG_SAME_PLACE_KM : undefined,
+          ),
           currentSessions,
         );
         sessionsRef.current = currentSessions;
@@ -449,7 +456,6 @@ export default function App() {
     pinLastKnownRef.current = true;
     const tracker = trackers.find((t) => String(t.id) === String(id));
     setTrackerId(String(id));
-    setTagInCar(Boolean(tracker?.with_car));
     setLiveFollow(false);
     sessionsRef.current = [];
     setSessions([]);
@@ -468,7 +474,6 @@ export default function App() {
       angle: tracker.last_angle,
       type: tracker.last_type,
       battery: tracker.battery || null,
-      with_car: Boolean(tracker.with_car),
     });
     setFitRequest({ token: Date.now(), mode: 'latest' });
   }, [trackers]);
@@ -612,7 +617,6 @@ export default function App() {
     applyDateWindow,
     onUserRange: releaseLastKnownPin,
     loading,
-    inCar: tagInCar,
   };
 
   useEffect(() => {

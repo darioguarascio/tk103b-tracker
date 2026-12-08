@@ -107,6 +107,8 @@ export function filterPlausiblePositions(points) {
 
 export const SESSION_GAP_MS = 20 * 60 * 1000;
 const MIN_TRIP_KM = 0.15;
+// Crowd fixes of one real spot land up to about 0.3 km apart from the car, so two of them can be ~0.6 km apart.
+export const ITAG_SAME_PLACE_KM = 0.7;
 const PATH_STEP_KM = 0.2;
 const MOVE_ANCHOR_KM = 0.08;
 
@@ -313,7 +315,7 @@ export function buildSessions(points) {
   return sessions;
 }
 
-export function extendSessions(sessions, point, nowMs = Date.now(), gapMs = SESSION_GAP_MS) {
+export function extendSessions(sessions, point, nowMs = Date.now(), gapMs = SESSION_GAP_MS, samePlaceKm = MIN_TRIP_KM) {
   const sample = normalizePoint(point);
   if (!sample) return sessions;
   if (sample.type && sample.type !== 'move' && sample.type !== 'tracker') return sessions;
@@ -330,8 +332,9 @@ export function extendSessions(sessions, point, nowMs = Date.now(), gapMs = SESS
   if (last.kind === 'park') {
     const origin = last.points[0];
     if (t + 60_000 < timeMs({ gps_time: last.start })) return sessions;
-    if (haversineKm(origin, sample) < MIN_TRIP_KM) {
-      if (t <= timeMs({ gps_time: last.end }) || nowMs - t > gapMs) return sessions;
+    if (haversineKm(origin, sample) <= samePlaceKm) {
+      if (t <= timeMs({ gps_time: last.end })) return sessions;
+      if (samePlaceKm <= MIN_TRIP_KM && nowMs - t > gapMs) return sessions;
       const startId = String(last.id).split('-')[0];
       return [...sessions.slice(0, -1), {
         ...last,
