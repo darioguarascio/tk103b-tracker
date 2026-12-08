@@ -346,7 +346,7 @@ export function extendSessions(sessions, point, nowMs = Date.now(), gapMs = SESS
     }
     if (samePlaceKm > MIN_TRIP_KM) {
       const gap = t - timeMs({ gps_time: last.end });
-      if (gap >= 0 && gap <= gapMs) {
+      if (gap >= 0) {
         const trip = sessionFromPoints([origin, sample], { allowShort: true, pointCount: 2 });
         return trip ? [...sessions, trip] : sessions;
       }

@@ -56,16 +56,30 @@ test('a drive between two stops is a trip', () => {
   assert.equal(sessions[2].point_count, 2);
 });
 
-test('a day later is another stop, not a line across the gap', () => {
+test('a long silence in the same place stays one stop', () => {
+  const sessions = buildItagSessions([
+    point('2026-12-01T08:00:00Z', 45.5, 9.2),
+    point('2026-12-08T08:00:00Z', 45.501, 9.201),
+  ]);
+  assert.equal(sessions.length, 1);
+  assert.equal(sessions[0].kind, 'park');
+  assert.equal(sessions[0].point_count, 2);
+  assert.equal(sessions[0].duration_s, 7 * 24 * 60 * 60);
+});
+
+test('a long silence then a new place is still a trip', () => {
   const sessions = buildItagSessions([
     point('2026-12-08T08:00:00Z', 45.5, 9.2),
     point('2026-12-08T09:00:00Z', 45.501, 9.2),
     point('2026-12-10T08:00:00Z', 45.8, 9.5),
     point('2026-12-10T09:00:00Z', 45.801, 9.501),
   ]);
-  assert.equal(sessions.length, 2);
+  assert.equal(sessions.length, 3);
   assert.equal(sessions[0].kind, 'park');
-  assert.equal(sessions[1].kind, 'park');
+  assert.notEqual(sessions[1].kind, 'park');
+  assert.ok(sessions[1].distance_km > 1);
+  assert.ok(sessions[1].duration_s > 24 * 60 * 60);
+  assert.equal(sessions[2].kind, 'park');
 });
 
 test('a teleport that returns is not a new place', () => {

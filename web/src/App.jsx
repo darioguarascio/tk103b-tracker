@@ -40,7 +40,7 @@ function fromInputValue(val) {
   return new Date(val).toISOString();
 }
 
-const ITAG_SESSION_GAP_MS = 24 * 60 * 60 * 1000;
+const ITAG_SESSION_GAP_MS = Infinity;
 
 function sessionWhen(session, aheadMs = TRACKER_CLOCK_AHEAD_MS) {
   const start = gpsDate(session.start, aheadMs);
@@ -253,7 +253,7 @@ function TripList({
         {loading
           ? 'Loading…'
           : (kind === 'itag'
-            ? 'Polls that stay in one place are listed together, with how many and for how long.'
+            ? 'Pings in the same place are one stop, however long the tag was quiet. A ping somewhere else is the trip between them.'
             : 'Pick a trip to see where it went. Time parked in one place is listed from its start until it left.')}
       </p>
       {truncated && (

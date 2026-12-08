@@ -6,7 +6,6 @@ const SAME_PLACE_KM = 0.7;
 const SPIKE_KM = 1;
 const SPIKE_SPAN_KM = 0.8;
 const SPIKE_WINDOW_MS = 3 * 60 * 60 * 1000;
-const MOVE_GAP_MS = 24 * 60 * 60 * 1000;
 
 function timeMs(point) {
   const t = point?.id ?? Date.parse(point?.gps_time);
@@ -105,11 +104,8 @@ function buildItagSessions(points) {
     if (parkedTo - i >= 2) {
       const previous = sessions[sessions.length - 1];
       if (previous?.kind === 'park' && i > 0) {
-        const gap = timeMs(sorted[i]) - timeMs(sorted[i - 1]);
-        if (gap >= 0 && gap <= MOVE_GAP_MS) {
-          const trip = tripFrom([sorted[i - 1], sorted[i]]);
-          if (trip) sessions.push(trip);
-        }
+        const trip = tripFrom([sorted[i - 1], sorted[i]]);
+        if (trip) sessions.push(trip);
       }
       sessions.push(parkFrom(sorted.slice(i, parkedTo)));
       i = parkedTo;
@@ -120,8 +116,6 @@ function buildItagSessions(points) {
     let j = i + 1;
     let arrived = false;
     while (j < sorted.length) {
-      const gap = timeMs(sorted[j]) - timeMs(chunk[chunk.length - 1]);
-      if (gap > MOVE_GAP_MS) break;
       if (stayEnd(sorted, j) - j >= 2) {
         chunk.push(sorted[j]);
         arrived = true;
@@ -131,9 +125,7 @@ function buildItagSessions(points) {
       j += 1;
     }
 
-    const departed = i > 0
-      && sessions[sessions.length - 1]?.kind === 'park'
-      && timeMs(sorted[i]) - timeMs(sorted[i - 1]) <= MOVE_GAP_MS
+    const departed = i > 0 && sessions[sessions.length - 1]?.kind === 'park'
       ? [sorted[i - 1], ...chunk]
       : chunk;
     const trip = tripFrom(departed);
