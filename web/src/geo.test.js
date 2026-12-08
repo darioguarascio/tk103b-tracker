@@ -130,6 +130,20 @@ describe('extendSessions', () => {
     );
     expect(next).toHaveLength(2);
   });
+
+  it('counts a live fix that is too close to draw', () => {
+    const sessions = buildSessions([
+      move(1, '2026-01-01T10:00:00Z', 45, 9, 30),
+      move(2, '2026-01-01T10:03:00Z', 45.004, 9, 30),
+    ]);
+    const next = extendSessions(
+      sessions,
+      move(3, '2026-01-01T10:04:00Z', 45.0041, 9, 5),
+      Date.parse('2026-01-01T10:04:30Z'),
+    );
+    expect(next[0].points.length).toBe(sessions[0].points.length);
+    expect(next[0].point_count).toBe(sessions[0].point_count + 1);
+  });
 });
 
 describe('trackDirections', () => {

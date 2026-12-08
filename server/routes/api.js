@@ -3,6 +3,7 @@ const { query } = require('../db');
 const { filterPlausiblePositions, buildSessions } = require('../geo');
 const itags = require('../itags');
 const push = require('../push');
+const { mapTiles } = require('../tiles');
 
 const router = express.Router();
 
@@ -131,6 +132,41 @@ router.get('/events', async (req, res) => {
   res.json(filterPlausiblePositions([...rows].reverse()).reverse());
 });
 
+async function withCollectedCounts(trackerId, sessions) {
+  const stripped = (session, pointCount) => {
+    const { count_end: _countEnd, ...rest } = session;
+    return { ...rest, point_count: pointCount };
+  };
+  if (!sessions.length) return sessions;
+  try {
+    const { rows } = await query(`
+      SELECT s.ord::int AS ord, count(c.id)::int AS n
+      FROM unnest($1::timestamptz[], $2::timestamptz[]) WITH ORDINALITY AS s(start_at, end_at, ord)
+      LEFT JOIN car c
+        ON c.tracker_id = $3
+       AND c.coords IS NOT NULL
+       AND c.type = ANY($4)
+       AND c.gps_time >= s.start_at
+       AND c.gps_time <= s.end_at
+      GROUP BY s.ord
+    `, [
+      sessions.map((session) => session.start),
+      sessions.map((session) => session.count_end || session.end),
+      trackerId,
+      PATH_TYPES,
+    ]);
+    const counts = new Map(rows.map((row) => [Number(row.ord), Number(row.n)]));
+    return sessions.map((session, index) => {
+      const raw = counts.get(index + 1);
+      const pointCount = raw > 0 ? raw : (session.point_count || session.points.length);
+      return stripped(session, pointCount);
+    });
+  } catch (err) {
+    console.error('point count error', err);
+    return sessions.map((session) => stripped(session, session.point_count || session.points.length));
+  }
+}
+
 router.get('/sessions', async (req, res) => {
   const { tracker_id: trackerId, from, to } = req.query;
   if (!trackerId) return res.status(400).json({ error: 'tracker_id required' });
@@ -194,7 +230,7 @@ router.get('/sessions', async (req, res) => {
 
     const latest = latestRows[0] || null;
     res.json({
-      sessions: buildSessions(rows),
+      sessions: await withCollectedCounts(trackerId, buildSessions(rows)),
       latest,
       truncated: rows.length >= SESSION_POINT_CAP,
     });
@@ -291,6 +327,10 @@ async function fetchLiveRows(trackerId, sinceId) {
   }
   return out;
 }
+
+router.get('/map', (_req, res) => {
+  res.json(mapTiles());
+});
 
 router.get('/push/vapid', (_req, res) => {
   try {

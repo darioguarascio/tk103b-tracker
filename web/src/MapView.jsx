@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { fetchJson } from './api';
 import { trackDirections, tripColor } from './geo';
 
 const MARKER_SIZE = 24;
@@ -156,7 +157,7 @@ export default function MapView({
   followRef.current = followPosition;
 
   useEffect(() => {
-    if (!containerRef.current || mapRef.current) return;
+    if (!containerRef.current || mapRef.current) return undefined;
 
     const map = L.map(containerRef.current, {
       zoomControl: false,
@@ -164,7 +165,7 @@ export default function MapView({
       minZoom: 3,
     }).setView([45.46, 9.19], 6);
     L.control.zoom({ position: 'topright' }).addTo(map);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    const base = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '&copy; OpenStreetMap',
       maxZoom: REFERENCE_ZOOM,
       minZoom: 3,
@@ -199,7 +200,24 @@ export default function MapView({
     map.on('dragstart', onDragStart);
     map.on('zoomstart', onZoomStart);
 
+    let cancelled = false;
+    fetchJson('/api/map').then((cfg) => {
+      if (cancelled || !cfg?.url || !(cfg.maxZoom > REFERENCE_ZOOM)) return;
+      map.setMaxZoom(cfg.maxZoom);
+      map.removeLayer(base);
+      L.tileLayer(cfg.url, {
+        attribution: cfg.attribution,
+        subdomains: cfg.subdomains,
+        maxZoom: cfg.maxZoom,
+        minZoom: 3,
+        updateWhenIdle: true,
+        updateWhenZooming: false,
+        keepBuffer: 0,
+      }).addTo(map);
+    }).catch((err) => console.error(err));
+
     return () => {
+      cancelled = true;
       ro.disconnect();
       window.removeEventListener('orientationchange', resize);
       map.off('dragstart', onDragStart);

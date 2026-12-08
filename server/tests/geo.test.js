@@ -45,6 +45,17 @@ test('buildSessions splits drives around a long pause', () => {
   assert.equal(sessions[1].points.at(-1).id, 5);
 });
 
+test('buildSessions counts fixes that are too close to draw', () => {
+  const sessions = buildSessions([
+    point(1, '2026-01-01T10:00:00Z', 45, 9),
+    point(2, '2026-01-01T10:01:00Z', 45.0004, 9),
+    point(3, '2026-01-01T10:03:00Z', 45.004, 9),
+  ]);
+  assert.equal(sessions.length, 1);
+  assert.equal(sessions[0].point_count, 3);
+  assert.equal(sessions[0].points.length, 2);
+});
+
 test('buildSessions drops a parked cluster', () => {
   const points = [];
   for (let i = 0; i < 30; i++) {

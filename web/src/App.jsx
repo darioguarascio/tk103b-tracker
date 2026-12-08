@@ -103,6 +103,12 @@ function ToolbarControls({
   );
 }
 
+function fmtPoints(count) {
+  const n = Number(count);
+  if (!Number.isFinite(n) || n < 1) return '';
+  return n === 1 ? '1 point' : `${n} points`;
+}
+
 function TripList({
   sessions,
   selectedId,
@@ -185,7 +191,9 @@ function TripList({
                 {when.day}
               </span>
               <span className="session-span">{when.span}</span>
-              <span className="session-stats">{fmtKm(session.distance_km)} · {fmtDuration(session.duration_s)}</span>
+              <span className="session-stats">
+                {[fmtKm(session.distance_km), fmtDuration(session.duration_s), fmtPoints(session.point_count ?? session.points?.length)].filter(Boolean).join(' · ')}
+              </span>
             </button>
           );
         })}

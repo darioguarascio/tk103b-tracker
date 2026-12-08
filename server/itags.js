@@ -138,7 +138,7 @@ async function sessions(trackerId, from, to) {
       allowShort: true,
       stepKm: 0.05,
       keepEnd: true,
-    }),
+    }).map(({ count_end: _countEnd, ...session }) => session),
     latest: points[points.length - 1] || null,
     truncated: false,
   };

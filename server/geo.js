@@ -139,12 +139,13 @@ function publicPoint(point) {
   };
 }
 
-function sessionFromPoints(points, { allowShort = false } = {}) {
+function sessionFromPoints(points, { allowShort = false, pointCount, countEnd } = {}) {
   const clean = points.map(normalizePoint).filter(Boolean);
   if (!clean.length) return null;
   if (!allowShort && (clean.length < 2 || tripSpanKm(clean) < MIN_TRIP_KM)) return null;
   const start = clean[0];
   const end = clean[clean.length - 1];
+  const count = Number(pointCount);
   return {
     id: `${start.id}-${end.id}`,
     start: toIso(start.gps_time),
@@ -152,6 +153,8 @@ function sessionFromPoints(points, { allowShort = false } = {}) {
     last_move: toIso(end.gps_time),
     distance_km: Math.round(pathDistanceKm(clean) * 10) / 10,
     duration_s: Math.max(0, Math.round((timeMs(end) - timeMs(start)) / 1000)),
+    point_count: Number.isFinite(count) && count > 0 ? count : clean.length,
+    count_end: countEnd || toIso(end.gps_time),
     points: simplifyPath(clean).map(publicPoint),
   };
 }
@@ -166,22 +169,28 @@ function buildSessions(points, { gapMs = SESSION_GAP_MS, allowShort = false, ste
   let batch = [];
   let anchor = null;
   let tail = null;
+  let collected = 0;
+  let lastAt = null;
 
   const flush = () => {
     if (keepEnd && tail && batch.length && batch[batch.length - 1] !== tail) {
       if (haversineKm(batch[batch.length - 1], tail) >= 0.02) batch.push(tail);
     }
-    const session = sessionFromPoints(batch, { allowShort });
+    const session = sessionFromPoints(batch, { allowShort, pointCount: collected, countEnd: lastAt });
     if (session) sessions.push(session);
     batch = [];
     anchor = null;
     tail = null;
+    collected = 0;
+    lastAt = null;
   };
 
   for (const point of sorted) {
     if (!anchor) {
       anchor = point;
       batch = [point];
+      collected = 1;
+      lastAt = toIso(point.gps_time);
       continue;
     }
 
@@ -193,9 +202,13 @@ function buildSessions(points, { gapMs = SESSION_GAP_MS, allowShort = false, ste
       flush();
       anchor = point;
       batch = [point];
+      collected = 1;
+      lastAt = toIso(point.gps_time);
       continue;
     }
 
+    collected += 1;
+    lastAt = toIso(point.gps_time);
     tail = point;
     const last = batch[batch.length - 1];
     if (!last || haversineKm(last, point) >= stepKm) batch.push(point);
