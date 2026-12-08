@@ -112,6 +112,64 @@ function splitRevealed(points, revealUntil) {
   };
 }
 
+function escapeHtml(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function placeDistanceKm(a, b) {
+  const r = 6371;
+  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
+  const dLng = ((b.lng - a.lng) * Math.PI) / 180;
+  const lat1 = (a.lat * Math.PI) / 180;
+  const lat2 = (b.lat * Math.PI) / 180;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+  return 2 * r * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+function groupPlaces(places) {
+  const groups = [];
+  for (const place of places || []) {
+    const hit = groups.find((group) => placeDistanceKm(group, place) <= 0.08);
+    if (hit) hit.members.push(place);
+    else groups.push({ lat: place.lat, lng: place.lng, members: [place] });
+  }
+  return groups;
+}
+
+function createPlaceIcon(kind) {
+  const gps = kind !== 'itag';
+  const size = gps ? 22 : 16;
+  return L.divIcon({
+    className: `car-marker place-marker ${gps ? 'place-gps' : 'place-tag'}`,
+    html: '<span class="place-pin"></span>',
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+  });
+}
+
+function drawPlaces(layer, places, onSelect) {
+  layer.clearLayers();
+  for (const group of groupPlaces(places)) {
+    const lead = group.members.find((member) => member.kind !== 'itag') || group.members[0];
+    const marker = L.marker([group.lat, group.lng], {
+      icon: createPlaceIcon(lead.kind),
+      keyboard: true,
+    });
+    marker.bindTooltip(group.members.map((member) => escapeHtml(member.label)).join('<br>'), {
+      permanent: true,
+      direction: 'top',
+      offset: [0, -8],
+      className: 'place-label',
+      opacity: 1,
+    });
+    marker.on('click', () => onSelect?.(lead.id));
+    marker.addTo(layer);
+  }
+}
+
 function drawSessions(layer, sessions, activeId, revealUntil, onSelect) {
   layer.clearLayers();
   const session = (sessions || []).find((s) => s.id === activeId);
@@ -149,6 +207,8 @@ export default function MapView({
   current,
   isLive,
   followEnabled,
+  places,
+  onSelectPlace,
   onUserMove,
   onRecenter,
   onSelectSession,
@@ -156,15 +216,18 @@ export default function MapView({
   const containerRef = useRef(null);
   const mapRef = useRef(null);
   const trackLayerRef = useRef(null);
+  const placesLayerRef = useRef(null);
   const markerRef = useRef(null);
   const suppressPanRef = useRef(false);
   const followRef = useRef(false);
   const onUserMoveRef = useRef(onUserMove);
   const onSelectRef = useRef(onSelectSession);
+  const onSelectPlaceRef = useRef(onSelectPlace);
   const fittedTokenRef = useRef(0);
 
   onUserMoveRef.current = onUserMove;
   onSelectRef.current = onSelectSession;
+  onSelectPlaceRef.current = onSelectPlace;
   const followPosition = followEnabled;
   followRef.current = followPosition;
 
@@ -187,6 +250,7 @@ export default function MapView({
     }).addTo(map);
 
     trackLayerRef.current = L.layerGroup().addTo(map);
+    placesLayerRef.current = L.layerGroup().addTo(map);
     markerRef.current = L.marker([45.46, 9.19], {
       icon: createVehicleIcon(null, false),
       opacity: 0,
@@ -242,6 +306,10 @@ export default function MapView({
   useEffect(() => {
     const trackLayer = trackLayerRef.current;
     if (!trackLayer) return;
+    if (places) {
+      trackLayer.clearLayers();
+      return;
+    }
     drawSessions(
       trackLayer,
       sessions,
@@ -249,18 +317,32 @@ export default function MapView({
       revealUntil,
       (id) => onSelectRef.current?.(id),
     );
-  }, [sessions, activeSessionId, revealUntil]);
+  }, [sessions, activeSessionId, revealUntil, places]);
+
+  useEffect(() => {
+    const layer = placesLayerRef.current;
+    if (!layer) return;
+    if (!places) {
+      layer.clearLayers();
+      return;
+    }
+    drawPlaces(layer, places, (id) => onSelectPlaceRef.current?.(id));
+  }, [places]);
 
   useEffect(() => {
     const marker = markerRef.current;
-    if (!marker) return;
+    if (!marker || places) return;
     marker.setIcon(createVehicleIcon(current, isLive));
-  }, [isLive, current?.angle, current?.lat, current?.lng]);
+  }, [isLive, current?.angle, current?.lat, current?.lng, places]);
 
   useEffect(() => {
     const map = mapRef.current;
     const marker = markerRef.current;
     if (!map || !marker) return;
+    if (places) {
+      marker.setOpacity(0);
+      return;
+    }
     if (!current || current.lat == null || current.lng == null) {
       marker.setOpacity(0);
       return;
@@ -273,7 +355,7 @@ export default function MapView({
       map.setView([current.lat, current.lng], referenceZoom(map.getZoom()), { animate: true });
       map.once('moveend', () => { suppressPanRef.current = false; });
     }
-  }, [current?.lat, current?.lng, current?.gps_time, followPosition]);
+  }, [current?.lat, current?.lng, current?.gps_time, followPosition, places]);
 
   const handleRecenter = () => {
     const map = mapRef.current;
@@ -290,6 +372,18 @@ export default function MapView({
     const map = mapRef.current;
     if (!map || !fitRequest?.token || followPosition) return;
     if (fittedTokenRef.current === fitRequest.token) return;
+
+    if (fitRequest.mode === 'fleet') {
+      const latlngs = latlngsOf(places);
+      if (!latlngs.length) return;
+      fittedTokenRef.current = fitRequest.token;
+      suppressPanRef.current = true;
+      if (latlngs.length === 1) map.setView(latlngs[0], REFERENCE_ZOOM);
+      else map.fitBounds(L.latLngBounds(latlngs), { padding: [64, 64], maxZoom: REFERENCE_ZOOM });
+      map.once('moveend', () => { suppressPanRef.current = false; });
+      setTimeout(() => map.invalidateSize(), 50);
+      return;
+    }
 
     const known = latlngsOf(lastKnown ? [lastKnown] : []);
     if (fitRequest.mode === 'latest') {
@@ -318,7 +412,7 @@ export default function MapView({
       map.fitBounds(bounds, { padding: [48, 48], maxZoom: REFERENCE_ZOOM });
     }
     setTimeout(() => map.invalidateSize(), 50);
-  }, [fitRequest, sessions, activeSessionId, followPosition, lastKnown?.lat, lastKnown?.lng]);
+  }, [fitRequest, sessions, activeSessionId, followPosition, lastKnown?.lat, lastKnown?.lng, places]);
 
   const showRecenter = isLive && !followEnabled;
 

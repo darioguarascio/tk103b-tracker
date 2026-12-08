@@ -93,27 +93,36 @@ function pathSession(list) {
   return list[list.length - 1] || null;
 }
 
+const MAIN_TRACKER = 'main';
+
+function trackerAhead(tracker) {
+  return tracker?.kind === 'itag' ? 0 : TRACKER_CLOCK_AHEAD_MS;
+}
+
 function ToolbarControls({
-  trackers, trackerId, onTrackerChange, alertsOn, onOpenAlerts, followOn, onToggleFollow,
+  trackers, trackerId, onTrackerChange, alertsOn, onOpenAlerts, followOn, onToggleFollow, showFollow,
 }) {
   return (
     <>
       <label>
         Tracker
         <select value={trackerId} onChange={(e) => onTrackerChange(e.target.value)}>
+          <option value={MAIN_TRACKER}>Main</option>
           {trackers.map((t) => (
             <option key={t.id} value={t.id}>{t.label || t.imei}</option>
           ))}
         </select>
       </label>
-      <button
-        type="button"
-        className={`secondary ${followOn ? 'active' : ''}`}
-        aria-pressed={followOn}
-        onClick={onToggleFollow}
-      >
-        Follow
-      </button>
+      {showFollow && (
+        <button
+          type="button"
+          className={`secondary ${followOn ? 'active' : ''}`}
+          aria-pressed={followOn}
+          onClick={onToggleFollow}
+        >
+          Follow
+        </button>
+      )}
       <button type="button" className={`secondary ${alertsOn ? 'active' : ''}`} onClick={onOpenAlerts}>
         Alerts
       </button>
@@ -131,6 +140,51 @@ function fmtPolls(count) {
   const n = Number(count);
   if (!Number.isFinite(n) || n < 1) return '';
   return n === 1 ? '1 poll' : `${n} polls`;
+}
+
+function FleetList({ trackers, nowMs, onOpen }) {
+  const located = trackers.filter((tracker) => Number.isFinite(Number(tracker.lat)) && Number.isFinite(Number(tracker.lng)));
+  return (
+    <>
+      <div className="trip-head">
+        <h3>Trackers ({trackers.length})</h3>
+      </div>
+      <p className="sidebar-summary">
+        Last known place of each tracker. Open one to see its path.
+      </p>
+      <div className="event-list">
+        {trackers.map((tracker) => {
+          const seen = tracker.last_seen ? fmtAge(tracker.last_seen, nowMs, trackerAhead(tracker)) : 'No position yet';
+          const detail = tracker.kind === 'itag'
+            ? (tracker.battery ? `Battery ${tracker.battery}` : 'AirTag')
+            : 'GPS';
+          return (
+            <button
+              key={tracker.id}
+              type="button"
+              className="session-item"
+              onClick={() => onOpen(tracker.id)}
+            >
+              <span className="session-day">
+                <i className={`session-swatch ${tracker.kind === 'itag' ? 'swatch-tag' : 'swatch-gps'}`} />
+                {tracker.label || tracker.imei}
+              </span>
+              <span className="session-span">{seen}</span>
+              <span className="session-stats">{detail}</span>
+            </button>
+          );
+        })}
+        {trackers.length === 0 && (
+          <div className="event-item empty-trip">No trackers yet.</div>
+        )}
+      </div>
+      {located.length !== trackers.length && trackers.length > 0 && (
+        <p className="sidebar-summary">
+          {trackers.length - located.length} have no position yet.
+        </p>
+      )}
+    </>
+  );
 }
 
 function TripList({
@@ -237,7 +291,7 @@ function TripList({
 
 export default function App() {
   const [trackers, setTrackers] = useState([]);
-  const [trackerId, setTrackerId] = useState('');
+  const [trackerId, setTrackerId] = useState(MAIN_TRACKER);
   const [dbRange, setDbRange] = useState(null);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -267,6 +321,7 @@ export default function App() {
   const loadGen = useRef(0);
   const sessionsRef = useRef([]);
   const pinLastKnownRef = useRef(false);
+  const overview = trackerId === MAIN_TRACKER;
   const selectedTracker = trackers.find((t) => String(t.id) === String(trackerId));
   const trackerKind = selectedTracker?.kind === 'itag' ? 'itag' : 'gps';
   const clockAhead = trackerKind === 'itag' ? 0 : TRACKER_CLOCK_AHEAD_MS;
@@ -275,6 +330,7 @@ export default function App() {
   rangeRef.current = { from, to, clockAhead };
   const dateWindowRef = useRef(dateWindow);
   dateWindowRef.current = dateWindow;
+  const fleetFitKey = useRef('');
 
   useEffect(() => {
     const id = setInterval(() => setLiveTick(Date.now()), 1000);
@@ -288,14 +344,20 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    fetchJson('/api/trackers').then((rows) => {
-      setTrackers(rows);
-      if (rows.length && !trackerId) setTrackerId(String(rows[0].id));
+    let stop = false;
+    const load = () => fetchJson('/api/trackers').then((rows) => {
+      if (!stop) setTrackers(rows);
     }).catch(console.error);
+    load();
+    const id = setInterval(load, 15000);
+    return () => {
+      stop = true;
+      clearInterval(id);
+    };
   }, []);
 
   useEffect(() => {
-    if (!trackerId) return undefined;
+    if (!trackerId || overview) return undefined;
     let cancelled = false;
     fetchJson(`/api/range?tracker_id=${trackerId}`).then((r) => {
       if (cancelled) return;
@@ -310,7 +372,7 @@ export default function App() {
       if (!preset) setDateWindow('1w');
     }).catch(console.error);
     return () => { cancelled = true; };
-  }, [trackerId, clockAhead]);
+  }, [trackerId, clockAhead, overview]);
 
   const applySessionPayload = useCallback((data, fitMode) => {
     const next = data.sessions || [];
@@ -324,7 +386,7 @@ export default function App() {
   }, []);
 
   const loadData = useCallback(async () => {
-    if (!trackerId || !from || !to) return;
+    if (overview || !trackerId || !from || !to) return;
     const gen = ++loadGen.current;
     setLoading(true);
     try {
@@ -346,14 +408,14 @@ export default function App() {
     } finally {
       if (gen === loadGen.current) setLoading(false);
     }
-  }, [trackerId, from, to, applySessionPayload, clockAhead]);
+  }, [overview, trackerId, from, to, applySessionPayload, clockAhead]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
   useEffect(() => {
-    if (!trackerId) return undefined;
+    if (!trackerId || overview) return undefined;
     let cancelled = false;
     let cursor = null;
 
@@ -411,7 +473,7 @@ export default function App() {
       cancelled = true;
       clearInterval(interval);
     };
-  }, [trackerId, sessionGap]);
+  }, [trackerId, sessionGap, overview]);
 
   const selected = useMemo(
     () => sessions.find((s) => s.id === selectedSessionId) || null,
@@ -451,8 +513,44 @@ export default function App() {
   }, [sessions, liveFollow, replaying]);
 
   const nowPlace = whereNow(latestFix, liveTick, clockAhead, trackerKind);
+  const places = useMemo(() => {
+    if (!overview) return null;
+    return trackers.flatMap((tracker) => {
+      const lat = Number(tracker.lat);
+      const lng = Number(tracker.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return [];
+      return [{
+        id: String(tracker.id),
+        label: tracker.label || tracker.imei || 'Tracker',
+        kind: tracker.kind === 'itag' ? 'itag' : 'gps',
+        lat,
+        lng,
+      }];
+    });
+  }, [overview, trackers]);
+  const placeKey = places ? places.map((place) => place.id).sort().join('|') : '';
+
+  useEffect(() => {
+    if (!overview || !placeKey || placeKey === fleetFitKey.current) return;
+    fleetFitKey.current = placeKey;
+    setFitRequest({ token: Date.now(), mode: 'fleet' });
+  }, [overview, placeKey]);
 
   const chooseTracker = useCallback((id) => {
+    if (String(id) === MAIN_TRACKER) {
+      pinLastKnownRef.current = false;
+      fleetFitKey.current = '';
+      setTrackerId(MAIN_TRACKER);
+      setLiveFollow(false);
+      setPlaying(false);
+      setReplaying(false);
+      sessionsRef.current = [];
+      setSessions([]);
+      setSelectedSessionId(null);
+      setLatestFix(null);
+      setFitRequest({ token: Date.now(), mode: 'fleet' });
+      return;
+    }
     pinLastKnownRef.current = true;
     const tracker = trackers.find((t) => String(t.id) === String(id));
     setTrackerId(String(id));
@@ -567,7 +665,7 @@ export default function App() {
 
   useEffect(() => {
     if (pushMode === 'push' || pushMode === 'pending') return undefined;
-    if (!alertSettings.enabled || !trackerId || trackerKind === 'itag') return undefined;
+    if (!alertSettings.enabled || !trackerId || overview || trackerKind === 'itag') return undefined;
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return undefined;
     let cancelled = false;
     let cursor = null;
@@ -591,7 +689,13 @@ export default function App() {
       cancelled = true;
       clearInterval(id);
     };
-  }, [alertSettings, trackerId, trackerKind, pushMode]);
+  }, [alertSettings, trackerId, trackerKind, pushMode, overview]);
+
+  const openTracker = (id) => {
+    chooseTracker(id);
+    setTripsOpen(false);
+    setMenuOpen(false);
+  };
 
   const toolbarProps = {
     trackers, trackerId, onTrackerChange: chooseTracker,
@@ -599,6 +703,7 @@ export default function App() {
     onOpenAlerts: openAlerts,
     followOn: liveFollow,
     onToggleFollow: toggleFollow,
+    showFollow: !overview,
   };
 
   const tripProps = {
@@ -651,7 +756,7 @@ export default function App() {
           className={`icon-btn events-toggle ${tripsOpen ? 'on' : ''}`}
           onClick={() => setTripsOpen((o) => !o)}
         >
-          Trips {sessions.length > 0 && `(${sessions.length})`}
+          {overview ? `Trackers${trackers.length ? ` (${trackers.length})` : ''}` : `Trips${sessions.length ? ` (${sessions.length})` : ''}`}
         </button>
       </header>
 
@@ -736,10 +841,12 @@ export default function App() {
         <div className="events-overlay" onClick={() => setTripsOpen(false)}>
           <aside className="events-panel" onClick={(e) => e.stopPropagation()}>
             <div className="drawer-header">
-              <h2>Trips</h2>
+              <h2>{overview ? 'Trackers' : 'Trips'}</h2>
               <button type="button" className="icon-btn" onClick={() => setTripsOpen(false)} aria-label="Close trips">✕</button>
             </div>
-            <TripList {...tripProps} />
+            {overview
+              ? <FleetList trackers={trackers} nowMs={liveTick} onOpen={openTracker} />
+              : <TripList {...tripProps} />}
           </aside>
         </div>
       )}
@@ -747,30 +854,50 @@ export default function App() {
       <div className="main">
         <div className="map-wrap">
           <div className="where-card">
-            <p className="where-kicker">{trackerKind === 'itag' ? 'Where is the tag' : 'Where is the car'}</p>
-            <p className={`where-answer where-${nowPlace.moving ? 'moving' : 'parked'}`}>{nowPlace.title}</p>
-            <p className="where-meta">
-              <span className={`live-age-${latestFix ? liveUpdateFreshness(latestFix.gps_time, liveTick, clockAhead) : 'unknown'}`}>
-                {nowPlace.detail}
-              </span>
-              {trackerKind === 'itag' && latestFix?.battery && ` · Battery ${latestFix.battery}`}
-              {liveExtra && ` · ${liveExtra}`}
-            </p>
+            {overview ? (
+              <>
+                <p className="where-kicker">All trackers</p>
+                <p className="where-answer">{places.length ? `${places.length} on the map` : 'No positions yet'}</p>
+              </>
+            ) : (
+              <>
+                <p className="where-kicker">{trackerKind === 'itag' ? 'Where is the tag' : 'Where is the car'}</p>
+                <p className={`where-answer where-${nowPlace.moving ? 'moving' : 'parked'}`}>{nowPlace.title}</p>
+                <p className="where-meta">
+                  <span className={`live-age-${latestFix ? liveUpdateFreshness(latestFix.gps_time, liveTick, clockAhead) : 'unknown'}`}>
+                    {nowPlace.detail}
+                  </span>
+                  {trackerKind === 'itag' && latestFix?.battery && ` · Battery ${latestFix.battery}`}
+                  {liveExtra && ` · ${liveExtra}`}
+                </p>
+              </>
+            )}
           </div>
           <div className="map-legend" aria-hidden="true">
-            <span><i className="swatch swatch-start" /> Start</span>
-            <span><i className="swatch swatch-end" /> End</span>
-            <span>Each color is a trip</span>
+            {overview ? (
+              <>
+                <span><i className="swatch swatch-gps" /> GPS</span>
+                <span><i className="swatch swatch-tag" /> AirTag</span>
+              </>
+            ) : (
+              <>
+                <span><i className="swatch swatch-start" /> Start</span>
+                <span><i className="swatch swatch-end" /> End</span>
+                <span>Each color is a trip</span>
+              </>
+            )}
           </div>
           <MapView
-            sessions={sessions}
-            activeSessionId={selectedSessionId}
-            revealUntil={revealUntil}
+            sessions={overview ? [] : sessions}
+            activeSessionId={overview ? null : selectedSessionId}
+            revealUntil={overview ? null : revealUntil}
             fitRequest={fitRequest}
-            lastKnown={replaying ? null : latestFix}
-            current={replaying ? replayPoint : latestFix}
-            isLive={!replaying}
-            followEnabled={liveFollow || playing}
+            lastKnown={overview || replaying ? null : latestFix}
+            current={overview ? null : (replaying ? replayPoint : latestFix)}
+            isLive={!overview && !replaying}
+            followEnabled={!overview && (liveFollow || playing)}
+            places={places}
+            onSelectPlace={openTracker}
             onUserMove={() => {
               setLiveFollow(false);
               setPlaying(false);
@@ -781,12 +908,14 @@ export default function App() {
         </div>
 
         <aside className="sidebar desktop-only">
-          <TripList {...tripProps} />
+          {overview
+            ? <FleetList trackers={trackers} nowMs={liveTick} onOpen={openTracker} />
+            : <TripList {...tripProps} />}
         </aside>
       </div>
 
       <footer className="status-bar status-bar-live">
-        {listedTrips.length > 0 && (
+        {!overview && listedTrips.length > 0 && (
           <nav className="trip-pager" aria-label="Trips">
             <button
               type="button"
@@ -818,7 +947,12 @@ export default function App() {
           </nav>
         )}
         <span className="last-known">
-          {latestFix?.gps_time && fmtLatLng(latestFix) ? (
+          {overview ? (
+            <>
+              <span className="last-known-label">On the map</span>
+              <strong>{places.length}</strong>
+            </>
+          ) : latestFix?.gps_time && fmtLatLng(latestFix) ? (
             <>
               <span className="last-known-label">Last known</span>
               <strong>{fmtLatLng(latestFix)}</strong>
@@ -831,7 +965,7 @@ export default function App() {
             <span className="last-known-label">Last known —</span>
           )}
         </span>
-        {latestFix ? (
+        {!overview && latestFix ? (
           <>
             <span className="stat stat-live-primary">{nowPlace.title}</span>
             {trackerKind === 'itag' && latestFix.battery && (

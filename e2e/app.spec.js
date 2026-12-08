@@ -9,10 +9,10 @@ test.describe('TK103B app', () => {
     expect(body.version).toBeTruthy();
   });
 
-  test('loads the tracker shell with the trip range and last position', async ({ page }) => {
+  test('loads the tracker shell with the main map', async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('header.toolbar')).toBeVisible();
-    await expect(page.getByLabel('Range')).toBeVisible();
+    await expect(page.getByLabel('Tracker')).toContainText('Main');
     await expect(page.locator('.status-bar-live .last-known')).toBeVisible();
     await expect(page.locator('.app-version')).toContainText(/ci|dev|e2e|v/i);
   });

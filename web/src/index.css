@@ -612,6 +612,45 @@ html, body, #root {
 
 .swatch-start { background: #16a34a; }
 .swatch-end { background: #dc2626; }
+.swatch-gps, .session-swatch.swatch-gps { background: var(--accent); }
+.swatch-tag, .session-swatch.swatch-tag { background: var(--warn); }
+
+.place-marker .place-pin {
+  display: block;
+  width: 12px;
+  height: 12px;
+  margin: 2px;
+  border-radius: 50%;
+  background: var(--warn);
+  border: 2px solid #fff;
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.5);
+}
+
+.place-gps .place-pin {
+  width: 16px;
+  height: 16px;
+  margin: 3px;
+  background: var(--accent);
+}
+
+.leaflet-tooltip.place-label {
+  max-width: 180px;
+  background: rgba(15, 20, 25, 0.92);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 3px 7px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: normal;
+  box-shadow: none;
+  pointer-events: none;
+}
+
+.leaflet-tooltip.place-label::before {
+  border-top-color: rgba(15, 20, 25, 0.92);
+}
 .swatch-path { background: #1d4ed8; border-radius: 2px; width: 14px; height: 4px; border: none; }
 
 .path-arrow {
