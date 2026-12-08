@@ -132,6 +132,7 @@ export default function MapView({
   activeSessionId,
   revealUntil,
   fitRequest,
+  lastKnown,
   current,
   isLive,
   followEnabled,
@@ -260,15 +261,34 @@ export default function MapView({
     if (!map || !fitRequest?.token || followPosition) return;
     if (fittedTokenRef.current === fitRequest.token) return;
 
+    const known = latlngsOf(lastKnown ? [lastKnown] : []);
+    if (fitRequest.mode === 'latest') {
+      if (known.length === 0) return;
+      fittedTokenRef.current = fitRequest.token;
+      suppressPanRef.current = true;
+      map.setView(known[0], REFERENCE_ZOOM);
+      map.once('moveend', () => { suppressPanRef.current = false; });
+      setTimeout(() => map.invalidateSize(), 50);
+      return;
+    }
+
     const source = (sessions || []).filter((s) => s.id === activeSessionId);
     const latlngs = source.flatMap((s) => latlngsOf(s.points));
+    if (known.length) latlngs.push(known[0]);
     if (latlngs.length === 0) return;
-    fittedTokenRef.current = fitRequest.token;
-    const bounds = L.latLngBounds(latlngs);
-    if (!bounds.isValid()) return;
-    map.fitBounds(bounds, { padding: [48, 48], maxZoom: REFERENCE_ZOOM });
+    if (latlngs.length === 1) {
+      fittedTokenRef.current = fitRequest.token;
+      suppressPanRef.current = true;
+      map.setView(latlngs[0], REFERENCE_ZOOM);
+      map.once('moveend', () => { suppressPanRef.current = false; });
+    } else {
+      const bounds = L.latLngBounds(latlngs);
+      if (!bounds.isValid()) return;
+      fittedTokenRef.current = fitRequest.token;
+      map.fitBounds(bounds, { padding: [48, 48], maxZoom: REFERENCE_ZOOM });
+    }
     setTimeout(() => map.invalidateSize(), 50);
-  }, [fitRequest, sessions, activeSessionId, followPosition]);
+  }, [fitRequest, sessions, activeSessionId, followPosition, lastKnown?.lat, lastKnown?.lng]);
 
   const showRecenter = isLive && !followEnabled;
 

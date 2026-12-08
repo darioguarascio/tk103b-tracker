@@ -88,14 +88,15 @@ function loadStoredMode() {
 }
 
 function ToolbarControls({
-  trackers, trackerId, setTrackerId, from, setFrom, to, setTo, setDateWindow,
+  trackers, trackerId, onTrackerChange, from, setFrom, to, setTo, setDateWindow,
   mode, dateWindow, applyDateWindow, loadData, loading, setMode, alertsOn, onOpenAlerts,
+  onUserRange,
 }) {
   return (
     <>
       <label>
         Tracker
-        <select value={trackerId} onChange={(e) => setTrackerId(e.target.value)}>
+        <select value={trackerId} onChange={(e) => onTrackerChange(e.target.value)}>
           {trackers.map((t) => (
             <option key={t.id} value={t.id}>{t.label || t.imei}</option>
           ))}
@@ -117,7 +118,10 @@ function ToolbarControls({
           onChange={(e) => {
             const w = DATE_WINDOWS.find((x) => x.id === e.target.value);
             if (w) applyDateWindow(w.days, w.id);
-            else setDateWindow('');
+            else {
+              onUserRange?.();
+              setDateWindow('');
+            }
           }}
           disabled={mode === 'live'}
         >
@@ -130,14 +134,14 @@ function ToolbarControls({
 
       <label>
         From
-        <input type="datetime-local" value={from} onChange={(e) => { setFrom(e.target.value); setDateWindow(''); }} disabled={mode === 'live'} />
+        <input type="datetime-local" value={from} onChange={(e) => { onUserRange?.(); setFrom(e.target.value); setDateWindow(''); }} disabled={mode === 'live'} />
       </label>
       <label>
         To
-        <input type="datetime-local" value={to} onChange={(e) => { setTo(e.target.value); setDateWindow(''); }} disabled={mode === 'live'} />
+        <input type="datetime-local" value={to} onChange={(e) => { onUserRange?.(); setTo(e.target.value); setDateWindow(''); }} disabled={mode === 'live'} />
       </label>
 
-      <button type="button" className="secondary" onClick={loadData} disabled={loading || mode === 'live'}>
+      <button type="button" className="secondary" onClick={() => { onUserRange?.(); loadData(); }} disabled={loading || mode === 'live'}>
         {loading ? 'Loading…' : 'Reload'}
       </button>
       <button type="button" className={`secondary ${alertsOn ? 'active' : ''}`} onClick={onOpenAlerts}>
@@ -231,6 +235,7 @@ export default function App() {
   const [appVersion, setAppVersion] = useState(BUILD_VERSION);
   const loadGen = useRef(0);
   const sessionsRef = useRef([]);
+  const pinLastKnownRef = useRef(false);
   const selectedTracker = trackers.find((t) => String(t.id) === String(trackerId));
   const trackerKind = selectedTracker?.kind === 'itag' ? 'itag' : 'gps';
   const clockAhead = trackerKind === 'itag' ? 0 : TRACKER_CLOCK_AHEAD_MS;
@@ -288,7 +293,7 @@ export default function App() {
     setSelectedSessionId(last?.id ?? null);
     setFrame(last ? Math.max(0, last.points.length - 1) : 0);
     setPlaying(false);
-    setFitRequest({ token: Date.now(), mode: fitMode });
+    setFitRequest({ token: Date.now(), mode: pinLastKnownRef.current ? 'latest' : fitMode });
   }, []);
 
   const loadData = useCallback(async () => {
@@ -439,15 +444,45 @@ export default function App() {
   const replayPoint = replayPoints.length
     ? replayPoints[Math.min(frame, replayPoints.length - 1)]
     : null;
-  const current = mode === 'live' ? (latestFix || replayPoint) : replayPoint;
+  const current = mode === 'live' ? (latestFix || replayPoint) : (replayPoint || latestFix);
   const atEnd = replayPoints.length === 0 || frame >= replayPoints.length - 1;
   const revealUntil = mode === 'replay' && !atEnd ? replayPoint?.gps_time : null;
   const nowPlace = whereNow(mode === 'live' ? latestFix : current, liveTick, clockAhead, trackerKind);
   const rangeLabel = DATE_WINDOWS.find((w) => w.id === dateWindow)?.label || 'Custom range';
 
+  const chooseTracker = useCallback((id) => {
+    pinLastKnownRef.current = true;
+    setTrackerId(String(id));
+    setLiveFollow(false);
+    sessionsRef.current = [];
+    setSessions([]);
+    setSelectedSessionId(null);
+    const tracker = trackers.find((t) => String(t.id) === String(id));
+    const lat = Number(tracker?.lat);
+    const lng = Number(tracker?.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      setLatestFix(null);
+      return;
+    }
+    setLatestFix({
+      lat,
+      lng,
+      gps_time: tracker.last_seen,
+      speed: tracker.last_speed,
+      angle: tracker.last_angle,
+      type: tracker.last_type,
+    });
+    setFitRequest({ token: Date.now(), mode: 'latest' });
+  }, [trackers]);
+
+  const releaseLastKnownPin = useCallback(() => {
+    pinLastKnownRef.current = false;
+  }, []);
+
   const selectSession = useCallback((id) => {
     const session = sessions.find((s) => s.id === id);
     if (!session) return;
+    pinLastKnownRef.current = false;
     setSelectedSessionId(id);
     setPlaying(false);
     setFrame(Math.max(0, session.points.length - 1));
@@ -457,6 +492,7 @@ export default function App() {
   }, [sessions]);
 
   const applyDateWindow = (days, id) => {
+    pinLastKnownRef.current = false;
     const endReal = gpsDate(dbRange?.max_time, clockAhead) || new Date();
     const minReal = gpsDate(dbRange?.min_time, clockAhead);
     const { start, end } = windowRange(days, endReal.toISOString(), minReal?.toISOString());
@@ -512,10 +548,11 @@ export default function App() {
   }, [alertSettings, trackerId, trackerKind]);
 
   const toolbarProps = {
-    trackers, trackerId, setTrackerId, from, setFrom, to, setTo, setDateWindow,
+    trackers, trackerId, onTrackerChange: chooseTracker, from, setFrom, to, setTo, setDateWindow,
     mode, dateWindow, applyDateWindow, loadData, loading, setMode,
     alertsOn: alertSettings.enabled && notifyPermission === 'granted',
     onOpenAlerts: openAlerts,
+    onUserRange: releaseLastKnownPin,
   };
 
   const tripProps = {
@@ -685,6 +722,7 @@ export default function App() {
             activeSessionId={selectedSessionId}
             revealUntil={revealUntil}
             fitRequest={fitRequest}
+            lastKnown={latestFix}
             current={current}
             isLive={mode === 'live'}
             followEnabled={liveFollow && (mode === 'live' || playing)}
