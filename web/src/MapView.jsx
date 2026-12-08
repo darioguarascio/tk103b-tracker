@@ -119,6 +119,18 @@ function drawSessions(layer, sessions, activeId, revealUntil, onSelect) {
   const color = tripColor(session);
   const select = () => onSelect?.(session.id);
   const points = session.points || [];
+  if (session.kind === 'park') {
+    const parked = points[0];
+    if (parked?.lat == null || parked?.lng == null) return;
+    L.circleMarker([Number(parked.lat), Number(parked.lng)], {
+      radius: 8,
+      color: '#ffffff',
+      weight: 2,
+      fillColor: '#64748b',
+      fillOpacity: 1,
+    }).bindTooltip('Parked', { direction: 'top' }).addTo(layer);
+    return;
+  }
   const { traveled, rest } = splitRevealed(points, revealUntil);
   addLine(layer, rest, { color, weight: 3, opacity: 0.35 }, select);
   addLine(layer, traveled, { color, weight: 5, opacity: 0.95 }, select);

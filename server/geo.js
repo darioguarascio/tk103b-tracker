@@ -172,12 +172,44 @@ function buildSessions(points, { gapMs = SESSION_GAP_MS, allowShort = false, ste
   let collected = 0;
   let lastAt = null;
 
+  const pushPark = () => {
+    if (allowShort || collected < 2 || !batch.length) return;
+    const origin = batch[0];
+    const endPoint = batch[batch.length - 1];
+    const endIso = lastAt || toIso(endPoint.gps_time);
+    const prev = sessions[sessions.length - 1];
+    const prevPoint = prev?.points?.[0];
+    if (prev?.kind === 'park' && prevPoint && haversineKm(prevPoint, origin) < MIN_TRIP_KM) {
+      const startId = String(prev.id).split('-')[0];
+      prev.id = `${startId}-${endPoint.id}`;
+      prev.end = endIso;
+      prev.count_end = endIso;
+      prev.duration_s = Math.max(0, Math.round((timeMs({ gps_time: endIso }) - timeMs({ gps_time: prev.start })) / 1000));
+      prev.point_count += collected;
+      return;
+    }
+    const count = Number(collected);
+    sessions.push({
+      id: `${origin.id}-${endPoint.id}`,
+      kind: 'park',
+      start: toIso(origin.gps_time),
+      end: endIso,
+      last_move: toIso(origin.gps_time),
+      distance_km: 0,
+      duration_s: Math.max(0, Math.round((timeMs({ gps_time: endIso }) - timeMs(origin)) / 1000)),
+      point_count: count,
+      count_end: endIso,
+      points: [publicPoint(origin)],
+    });
+  };
+
   const flush = () => {
     if (keepEnd && tail && batch.length && batch[batch.length - 1] !== tail) {
       if (haversineKm(batch[batch.length - 1], tail) >= 0.02) batch.push(tail);
     }
     const session = sessionFromPoints(batch, { allowShort, pointCount: collected, countEnd: lastAt });
     if (session) sessions.push(session);
+    else pushPark();
     batch = [];
     anchor = null;
     tail = null;
@@ -199,6 +231,12 @@ function buildSessions(points, { gapMs = SESSION_GAP_MS, allowShort = false, ste
 
     const gap = timeMs(point) - timeMs(anchor);
     if (gap > gapMs) {
+      const stayed = !allowShort && tripSpanKm(batch) < MIN_TRIP_KM && haversineKm(batch[0], point) < MIN_TRIP_KM;
+      if (stayed) {
+        collected += 1;
+        lastAt = toIso(point.gps_time);
+        continue;
+      }
       flush();
       anchor = point;
       batch = [point];

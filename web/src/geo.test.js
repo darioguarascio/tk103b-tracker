@@ -94,12 +94,17 @@ describe('buildSessions', () => {
     expect(sessions[1].start).toBe('2026-01-01T11:00:00.000Z');
   });
 
-  it('ignores parked jitter', () => {
+  it('groups parked jitter as one stop with a start and end', () => {
     const points = [];
     for (let i = 0; i < 40; i++) {
       points.push(move(i + 1, new Date(Date.UTC(2026, 0, 1, 8, i, 0)).toISOString(), 45, 9.0001, 0));
     }
-    expect(buildSessions(points)).toHaveLength(0);
+    const sessions = buildSessions(points);
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0].kind).toBe('park');
+    expect(sessions[0].start).toBe('2026-01-01T08:00:00.000Z');
+    expect(sessions[0].end).toBe('2026-01-01T08:39:00.000Z');
+    expect(sessions[0].point_count).toBe(40);
   });
 });
 
@@ -142,6 +147,22 @@ describe('extendSessions', () => {
       Date.parse('2026-01-01T10:04:30Z'),
     );
     expect(next[0].points.length).toBe(sessions[0].points.length);
+    expect(next[0].point_count).toBe(sessions[0].point_count + 1);
+  });
+
+  it('extends a parking stop when the car is still there', () => {
+    const sessions = buildSessions([
+      move(1, '2026-01-01T08:00:00Z', 45, 9, 0),
+      move(2, '2026-01-01T08:10:00Z', 45, 9, 0),
+    ]);
+    const next = extendSessions(
+      sessions,
+      move(3, '2026-01-01T09:10:00Z', 45.0001, 9, 0),
+      Date.parse('2026-01-01T09:10:30Z'),
+    );
+    expect(next).toHaveLength(1);
+    expect(next[0].kind).toBe('park');
+    expect(next[0].end).toBe('2026-01-01T09:10:00.000Z');
     expect(next[0].point_count).toBe(sessions[0].point_count + 1);
   });
 });

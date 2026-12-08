@@ -227,13 +227,47 @@ export function buildSessions(points) {
   let batch = [];
   let anchor = null;
   let collected = 0;
+  let lastAt = null;
+  let lastId = null;
+
+  const pushPark = () => {
+    if (collected < 2 || !batch.length) return;
+    const origin = batch[0];
+    const endPoint = batch[batch.length - 1];
+    const endIso = lastAt || toIso(endPoint.gps_time);
+    const endId = lastId || endPoint.id;
+    const prev = sessions[sessions.length - 1];
+    const prevPoint = prev?.points?.[0];
+    if (prev?.kind === 'park' && prevPoint && haversineKm(prevPoint, origin) < MIN_TRIP_KM) {
+      const startId = String(prev.id).split('-')[0];
+      prev.id = `${startId}-${endId}`;
+      prev.end = endIso;
+      prev.duration_s = Math.max(0, Math.round((timeMs({ gps_time: endIso }) - timeMs({ gps_time: prev.start })) / 1000));
+      prev.point_count += collected;
+      return;
+    }
+    sessions.push({
+      id: `${origin.id}-${endId}`,
+      kind: 'park',
+      start: toIso(origin.gps_time),
+      end: endIso,
+      last_move: toIso(origin.gps_time),
+      distance_km: 0,
+      duration_s: Math.max(0, Math.round((timeMs(endPoint) - timeMs(origin)) / 1000)),
+      point_count: collected,
+      points: [publicPoint(origin)],
+    });
+  };
 
   const flush = () => {
     const session = sessionFromPoints(batch, { pointCount: collected });
     if (session) sessions.push(session);
+    else pushPark();
     batch = [];
     anchor = null;
     collected = 0;
+    lastAt = null;
+    lastId = null;
   };
 
   for (const point of sorted) {
@@ -241,6 +275,8 @@ export function buildSessions(points) {
       anchor = point;
       batch = [point];
       collected = 1;
+      lastAt = toIso(point.gps_time);
+      lastId = point.id;
       continue;
     }
 
@@ -249,14 +285,25 @@ export function buildSessions(points) {
 
     const gap = timeMs(point) - timeMs(anchor);
     if (gap > SESSION_GAP_MS) {
+      const stayed = tripSpanKm(batch) < MIN_TRIP_KM && haversineKm(batch[0], point) < MIN_TRIP_KM;
+      if (stayed) {
+        collected += 1;
+        lastAt = toIso(point.gps_time);
+        lastId = point.id;
+        continue;
+      }
       flush();
       anchor = point;
       batch = [point];
       collected = 1;
+      lastAt = toIso(point.gps_time);
+      lastId = point.id;
       continue;
     }
 
     collected += 1;
+    lastAt = toIso(point.gps_time);
+    lastId = point.id;
     const last = batch[batch.length - 1];
     if (!last || haversineKm(last, point) >= PATH_STEP_KM) batch.push(point);
     if (jump >= MOVE_ANCHOR_KM) anchor = point;
@@ -280,6 +327,22 @@ export function extendSessions(sessions, point, nowMs = Date.now(), gapMs = SESS
     return born ? [born] : sessions;
   }
 
+  if (last.kind === 'park') {
+    const origin = last.points[0];
+    if (t + 60_000 < timeMs({ gps_time: last.start })) return sessions;
+    if (haversineKm(origin, sample) < MIN_TRIP_KM) {
+      if (t <= timeMs({ gps_time: last.end }) || nowMs - t > gapMs) return sessions;
+      const startId = String(last.id).split('-')[0];
+      return [...sessions.slice(0, -1), {
+        ...last,
+        id: `${startId}-${sample.id}`,
+        end: toIso(sample.gps_time),
+        duration_s: Math.max(0, Math.round((t - timeMs({ gps_time: last.start })) / 1000)),
+        point_count: Number(last.point_count || 1) + 1,
+      }];
+    }
+  }
+
   const lastMove = timeMs({ gps_time: last.last_move || last.end });
   if (t + 60_000 < lastMove) return sessions;
 
@@ -288,7 +351,20 @@ export function extendSessions(sessions, point, nowMs = Date.now(), gapMs = SESS
   const gap = t - lastMove;
 
   if (gap > gapMs) {
-    if (dist < MOVE_ANCHOR_KM || nowMs - t > gapMs) return sessions;
+    if (nowMs - t > gapMs) return sessions;
+    if (dist < MIN_TRIP_KM) {
+      return [...sessions, {
+        id: `${sample.id}-${sample.id}`,
+        kind: 'park',
+        start: toIso(sample.gps_time),
+        end: toIso(sample.gps_time),
+        last_move: toIso(sample.gps_time),
+        distance_km: 0,
+        duration_s: 0,
+        point_count: 1,
+        points: [publicPoint(sample)],
+      }];
+    }
     const born = sessionFromPoints([sample], { allowShort: true });
     return born ? [...sessions, born] : sessions;
   }

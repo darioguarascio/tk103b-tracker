@@ -169,7 +169,7 @@ function TripList({
           ? 'Loading…'
           : (kind === 'itag'
             ? 'Each track is a day of reports. A tag only updates when a nearby phone sees it.'
-            : 'Pick a trip to see where it went. A gap of about 20 minutes starts a new one.')}
+            : 'Pick a trip to see where it went. Time parked in one place is listed from its start until it left.')}
       </p>
       {truncated && (
         <p className="sidebar-summary">This range is too large. Narrow the dates to see every trip.</p>
@@ -182,7 +182,7 @@ function TripList({
             <button
               key={session.id}
               type="button"
-              className={`session-item ${selectedId === session.id ? 'selected' : ''}`}
+              className={`session-item ${session.kind === 'park' ? 'park' : ''} ${selectedId === session.id ? 'selected' : ''}`}
               onClick={() => onSelect(session.id)}
               style={{ borderLeftColor: color }}
             >
@@ -192,7 +192,10 @@ function TripList({
               </span>
               <span className="session-span">{when.span}</span>
               <span className="session-stats">
-                {[fmtKm(session.distance_km), fmtDuration(session.duration_s), fmtPoints(session.point_count ?? session.points?.length)].filter(Boolean).join(' · ')}
+                {(session.kind === 'park'
+                  ? ['Parked', fmtDuration(session.duration_s), fmtPoints(session.point_count ?? session.points?.length)]
+                  : [fmtKm(session.distance_km), fmtDuration(session.duration_s), fmtPoints(session.point_count ?? session.points?.length)]
+                ).filter(Boolean).join(' · ')}
               </span>
             </button>
           );
@@ -544,9 +547,11 @@ export default function App() {
     if (next) selectSession(next.id);
   };
   const liveExtra = selected
-    ? (nowPlace.moving
-      ? `This trip ${fmtKm(selected.distance_km)}`
-      : `Last trip ${fmtKm(selected.distance_km)} · ${fmtDuration(selected.duration_s)}`)
+    ? (selected.kind === 'park'
+      ? `Parked ${fmtDuration(selected.duration_s)}`
+      : (nowPlace.moving
+        ? `This trip ${fmtKm(selected.distance_km)}`
+        : `Last trip ${fmtKm(selected.distance_km)} · ${fmtDuration(selected.duration_s)}`))
     : '';
 
   return (

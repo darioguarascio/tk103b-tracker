@@ -56,12 +56,36 @@ test('buildSessions counts fixes that are too close to draw', () => {
   assert.equal(sessions[0].points.length, 2);
 });
 
-test('buildSessions drops a parked cluster', () => {
+test('buildSessions groups a parked cluster as one stop', () => {
   const points = [];
   for (let i = 0; i < 30; i++) {
     points.push(point(i + 1, new Date(Date.UTC(2026, 0, 1, 9, i, 0)).toISOString(), 45, 9, 0));
   }
-  assert.equal(buildSessions(points).length, 0);
+  const sessions = buildSessions(points);
+  assert.equal(sessions.length, 1);
+  assert.equal(sessions[0].kind, 'park');
+  assert.equal(sessions[0].start, '2026-01-01T09:00:00.000Z');
+  assert.equal(sessions[0].end, '2026-01-01T09:29:00.000Z');
+  assert.equal(sessions[0].point_count, 30);
+  assert.equal(sessions[0].points.length, 1);
+});
+
+test('buildSessions keeps a drive and the parking after it', () => {
+  const sessions = buildSessions([
+    point(1, '2026-01-01T10:00:00Z', 45, 9),
+    point(2, '2026-01-01T10:02:00Z', 45.003, 9),
+    point(3, '2026-01-01T10:04:00Z', 45.006, 9),
+    point(4, '2026-01-01T10:30:00Z', 45.006, 9, 0),
+    point(5, '2026-01-01T10:40:00Z', 45.006, 9, 0),
+    point(6, '2026-01-01T11:00:00Z', 45.006, 9, 0),
+    point(7, '2026-01-01T11:30:00Z', 45.006, 9, 0),
+  ]);
+  assert.equal(sessions.length, 2);
+  assert.equal(sessions[0].kind, undefined);
+  assert.equal(sessions[1].kind, 'park');
+  assert.equal(sessions[1].start, '2026-01-01T10:30:00.000Z');
+  assert.equal(sessions[1].end, '2026-01-01T11:30:00.000Z');
+  assert.equal(sessions[1].point_count, 4);
 });
 
 test('isPlausibleStep allows small duplicate-time drift', () => {
