@@ -21,6 +21,7 @@ import {
 import { disablePush, iosNeedsInstall, syncPush } from './push';
 import {
   DATE_WINDOWS,
+  advancePlaybackFrame,
   extendSessions,
   tripColor,
   presetWindow,
@@ -246,6 +247,10 @@ export default function App() {
   const [pushMode, setPushMode] = useState('off');
   const [pushError, setPushError] = useState('');
   const [liveFollow, setLiveFollow] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [replaying, setReplaying] = useState(false);
+  const [frame, setFrame] = useState(0);
+  const [speed, setSpeed] = useState(4);
   const [liveTick, setLiveTick] = useState(() => Date.now());
   const [fitRequest, setFitRequest] = useState({ token: 0, mode: 'all' });
   const [appVersion, setAppVersion] = useState(BUILD_VERSION);
@@ -391,14 +396,38 @@ export default function App() {
     () => sessions.find((s) => s.id === selectedSessionId) || null,
     [sessions, selectedSessionId],
   );
+  const replayPoints = selected?.kind === 'park' ? [] : (selected?.points || []);
+  const replayIndex = Math.min(frame, Math.max(0, replayPoints.length - 1));
+  const replayPoint = replayPoints.length ? replayPoints[replayIndex] : null;
+  const atEnd = replayPoints.length === 0 || replayIndex >= replayPoints.length - 1;
+  const revealUntil = replaying && !atEnd ? replayPoint?.gps_time : null;
+
+  useEffect(() => {
+    setFrame((f) => Math.min(f, Math.max(0, replayPoints.length - 1)));
+  }, [replayPoints.length]);
+
+  useEffect(() => {
+    if (!playing || replayPoints.length === 0) return undefined;
+    const ms = Math.max(50, 500 / speed);
+    const id = setInterval(() => {
+      setFrame((f) => {
+        if (f >= replayPoints.length - 1) {
+          setPlaying(false);
+          return f;
+        }
+        return advancePlaybackFrame(replayPoints, f);
+      });
+    }, ms);
+    return () => clearInterval(id);
+  }, [playing, replayPoints, speed]);
   useEffect(() => {
     const last = sessions[sessions.length - 1];
     if (!last) return;
     setSelectedSessionId((currentId) => {
-      if (liveFollow) return pathSession(sessions)?.id || last.id;
+      if (liveFollow && !replaying) return pathSession(sessions)?.id || last.id;
       return currentId && sessions.some((s) => s.id === currentId) ? currentId : last.id;
     });
-  }, [sessions, liveFollow]);
+  }, [sessions, liveFollow, replaying]);
 
   const nowPlace = whereNow(latestFix, liveTick, clockAhead, trackerKind);
 
@@ -437,6 +466,8 @@ export default function App() {
       setLiveFollow(false);
       return;
     }
+    setPlaying(false);
+    setReplaying(false);
     const target = pathSession(sessionsRef.current);
     if (target) setSelectedSessionId(target.id);
     setLiveFollow(true);
@@ -449,6 +480,9 @@ export default function App() {
     pinLastKnownRef.current = false;
     setSelectedSessionId(id);
     setLiveFollow(false);
+    setPlaying(false);
+    setReplaying(false);
+    setFrame(0);
     setFitRequest({ token: Date.now(), mode: 'active' });
     setTripsOpen(false);
   }, [sessions]);
@@ -710,13 +744,16 @@ export default function App() {
           <MapView
             sessions={sessions}
             activeSessionId={selectedSessionId}
-            revealUntil={null}
+            revealUntil={revealUntil}
             fitRequest={fitRequest}
-            lastKnown={latestFix}
-            current={latestFix}
-            isLive
-            followEnabled={liveFollow}
-            onUserMove={() => setLiveFollow(false)}
+            lastKnown={replaying ? null : latestFix}
+            current={replaying ? replayPoint : latestFix}
+            isLive={!replaying}
+            followEnabled={liveFollow || playing}
+            onUserMove={() => {
+              setLiveFollow(false);
+              setPlaying(false);
+            }}
             onRecenter={toggleFollow}
             onSelectSession={selectSession}
           />
@@ -791,7 +828,57 @@ export default function App() {
         ) : (
           <span className="stat">Waiting for a position…</span>
         )}
-        <span className="app-version" title="Release">{appVersion}</span>
+            {replayPoints.length > 1 && (
+              <div className="replay-controls">
+                <button
+                  type="button"
+                  className="play-btn"
+                  onClick={() => {
+                    setLiveFollow(false);
+                    setReplaying(true);
+                    setPlaying((p) => {
+                      if (!p && frame >= replayPoints.length - 1) setFrame(0);
+                      return !p;
+                    });
+                  }}
+                  aria-label={playing ? 'Pause' : 'Play'}
+                >
+                  {playing ? '⏸' : '▶'}
+                </button>
+                <select
+                  className="speed-select"
+                  value={speed}
+                  onChange={(e) => setSpeed(Number(e.target.value))}
+                  aria-label="Playback speed"
+                >
+                  <option value={1}>1×</option>
+                  <option value={2}>2×</option>
+                  <option value={4}>4×</option>
+                  <option value={8}>8×</option>
+                  <option value={16}>16×</option>
+                </select>
+                <input
+                  className="timeline"
+                  type="range"
+                  min={0}
+                  max={replayPoints.length - 1}
+                  value={replayIndex}
+                  aria-label="Replay position"
+                  onChange={(e) => {
+                    setLiveFollow(false);
+                    setReplaying(true);
+                    setPlaying(false);
+                    setFrame(Number(e.target.value));
+                  }}
+                />
+                <span className="stat frame-counter">
+                  {replayPoint ? fmtTime(replayPoint.gps_time, clockAhead) : ''}
+                  {' · '}
+                  {replayIndex + 1} / {replayPoints.length}
+                </span>
+              </div>
+            )}
+            <span className="app-version" title="Release">{appVersion}</span>
       </footer>
     </div>
   );
