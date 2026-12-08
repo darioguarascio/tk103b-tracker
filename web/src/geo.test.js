@@ -9,6 +9,7 @@ import {
   segmentTrack,
   trackDirections,
   tripColor,
+  DATE_WINDOWS,
   presetWindow,
   windowRange,
 } from './geo';
@@ -222,6 +223,10 @@ describe('presetWindow', () => {
     expect(end.getMinutes()).toBe(59);
     expect(start.getDate()).toBe(today.getDate());
     expect(start.getHours()).toBe(0);
+  });
+
+  it('offers the last year as 365 days', () => {
+    expect(DATE_WINDOWS.find((w) => w.id === '1y')?.days).toBe(365);
   });
 
   it('counts calendar days back from today', () => {

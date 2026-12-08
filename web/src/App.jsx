@@ -263,6 +263,8 @@ export default function App() {
   const sessionGap = trackerKind === 'itag' ? ITAG_SESSION_GAP_MS : undefined;
   const rangeRef = useRef({ from, to, clockAhead });
   rangeRef.current = { from, to, clockAhead };
+  const dateWindowRef = useRef(dateWindow);
+  dateWindowRef.current = dateWindow;
 
   useEffect(() => {
     const id = setInterval(() => setLiveTick(Date.now()), 1000);
@@ -289,10 +291,13 @@ export default function App() {
       if (cancelled) return;
       setDbRange(r);
       const minReal = gpsDate(r?.min_time, clockAhead);
-      const { start, end } = presetWindow(7, minReal?.toISOString());
+      const preset = DATE_WINDOWS.find((w) => w.id === dateWindowRef.current);
+      const days = preset?.days ?? (rangeRef.current.from ? null : 7);
+      if (days == null) return;
+      const { start, end } = presetWindow(days, minReal?.toISOString());
       setFrom(toInputValue(start.toISOString()));
       setTo(toInputValue(end.toISOString()));
-      setDateWindow('1w');
+      if (!preset) setDateWindow('1w');
     }).catch(console.error);
     return () => { cancelled = true; };
   }, [trackerId, clockAhead]);

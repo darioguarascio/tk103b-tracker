@@ -405,6 +405,7 @@ export const DATE_WINDOWS = [
   { id: '1w', label: 'Last week', days: 7 },
   { id: '2w', label: 'Last 2 weeks', days: 14 },
   { id: '1m', label: 'Last month', days: 30 },
+  { id: '1y', label: 'Last year', days: 365 },
 ];
 
 export function windowRange(days, rangeEnd, rangeMin) {
