@@ -154,7 +154,7 @@ function TripList({
             value={dateWindow}
             onChange={(e) => {
               const w = DATE_WINDOWS.find((x) => x.id === e.target.value);
-              if (w) applyDateWindow(w.days, w.id);
+              if (w) applyDateWindow(w.all ? null : w.days, w.id);
               else {
                 onUserRange?.();
                 setDateWindow('');
@@ -292,8 +292,8 @@ export default function App() {
       setDbRange(r);
       const minReal = gpsDate(r?.min_time, clockAhead);
       const preset = DATE_WINDOWS.find((w) => w.id === dateWindowRef.current);
-      const days = preset?.days ?? (rangeRef.current.from ? null : 7);
-      if (days == null) return;
+      if (!preset && rangeRef.current.from) return;
+      const days = preset?.all ? null : (preset?.days ?? 7);
       const { start, end } = presetWindow(days, minReal?.toISOString());
       setFrom(toInputValue(start.toISOString()));
       setTo(toInputValue(end.toISOString()));

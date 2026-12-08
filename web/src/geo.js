@@ -406,6 +406,7 @@ export const DATE_WINDOWS = [
   { id: '2w', label: 'Last 2 weeks', days: 14 },
   { id: '1m', label: 'Last month', days: 30 },
   { id: '1y', label: 'Last year', days: 365 },
+  { id: 'all', label: 'All', all: true },
 ];
 
 export function windowRange(days, rangeEnd, rangeMin) {
@@ -422,6 +423,11 @@ export function windowRange(days, rangeEnd, rangeMin) {
 export function presetWindow(days, rangeMin) {
   const end = new Date();
   end.setHours(23, 59, 0, 0);
+  if (days == null) {
+    const start = rangeMin ? new Date(rangeMin) : new Date(end);
+    if (!rangeMin) start.setFullYear(start.getFullYear() - 100);
+    return { start, end };
+  }
   const start = new Date(end);
   start.setDate(start.getDate() - Math.max(days - 1, 0));
   start.setHours(0, 0, 0, 0);

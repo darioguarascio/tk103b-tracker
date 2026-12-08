@@ -229,6 +229,15 @@ describe('presetWindow', () => {
     expect(DATE_WINDOWS.find((w) => w.id === '1y')?.days).toBe(365);
   });
 
+  it('starts all history at the first stored fix', () => {
+    expect(DATE_WINDOWS.find((w) => w.id === 'all')?.all).toBe(true);
+    const min = '2020-03-04T08:15:00.000Z';
+    const { start, end } = presetWindow(null, min);
+    expect(start.toISOString()).toBe(min);
+    expect(end.getHours()).toBe(23);
+    expect(end.getMinutes()).toBe(59);
+  });
+
   it('counts calendar days back from today', () => {
     const { start, end } = presetWindow(7);
     const expected = new Date(end);
