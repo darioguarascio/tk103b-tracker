@@ -9,17 +9,12 @@ test.describe('TK103B app', () => {
     expect(body.version).toBeTruthy();
   });
 
-  test('loads replay shell with version badge', async ({ page }) => {
+  test('loads the tracker shell with the trip range and last position', async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('header.toolbar')).toBeVisible();
-    await expect(page.getByLabel('Mode')).toHaveValue('replay');
+    await expect(page.getByLabel('Range')).toBeVisible();
+    await expect(page.locator('.status-bar-live .last-known')).toBeVisible();
     await expect(page.locator('.app-version')).toContainText(/ci|dev|e2e|v/i);
-  });
-
-  test('can switch to live mode', async ({ page }) => {
-    await page.goto('/');
-    await page.getByLabel('Mode').selectOption('live');
-    await expect(page.locator('.status-bar-live')).toBeVisible();
   });
 
   test('trackers API responds', async ({ request }) => {

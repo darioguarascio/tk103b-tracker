@@ -20,8 +20,6 @@ import {
 } from './alerts';
 import {
   DATE_WINDOWS,
-  advancePlaybackFrame,
-  buildSessions,
   extendSessions,
   tripColor,
   presetWindow,
@@ -73,24 +71,19 @@ function whereNow(fix, nowMs, aheadMs = TRACKER_CLOCK_AHEAD_MS, kind = 'gps') {
   };
 }
 
-const MODE_STORAGE_KEY = 'tk103b-mode';
-const LIVE_LOOKBACK_MS = 36 * 60 * 60 * 1000;
 const BUILD_VERSION = import.meta.env.VITE_APP_VERSION || 'dev';
 
-function loadStoredMode() {
-  try {
-    const stored = localStorage.getItem(MODE_STORAGE_KEY);
-    if (stored === 'live' || stored === 'replay') return stored;
-  } catch {
-    // ignore unavailable storage
-  }
-  return 'replay';
+function pointInRange(gpsTime, from, to, aheadMs) {
+  const at = gpsDate(gpsTime, aheadMs);
+  const start = from ? new Date(fromInputValue(from)).getTime() : NaN;
+  const end = to ? new Date(fromInputValue(to)).getTime() : NaN;
+  if (!at || !Number.isFinite(start) || !Number.isFinite(end)) return false;
+  const t = at.getTime();
+  return t >= start && t <= end;
 }
 
 function ToolbarControls({
-  trackers, trackerId, onTrackerChange, from, setFrom, to, setTo, setDateWindow,
-  mode, dateWindow, applyDateWindow, loadData, loading, setMode, alertsOn, onOpenAlerts,
-  onUserRange,
+  trackers, trackerId, onTrackerChange, alertsOn, onOpenAlerts,
 }) {
   return (
     <>
@@ -102,48 +95,6 @@ function ToolbarControls({
           ))}
         </select>
       </label>
-
-      <label>
-        Mode
-        <select value={mode} onChange={(e) => setMode(e.target.value)}>
-          <option value="live">Now</option>
-          <option value="replay">History</option>
-        </select>
-      </label>
-
-      <label>
-        Range
-        <select
-          value={dateWindow}
-          onChange={(e) => {
-            const w = DATE_WINDOWS.find((x) => x.id === e.target.value);
-            if (w) applyDateWindow(w.days, w.id);
-            else {
-              onUserRange?.();
-              setDateWindow('');
-            }
-          }}
-          disabled={mode === 'live'}
-        >
-          <option value="">Custom</option>
-          {DATE_WINDOWS.map((w) => (
-            <option key={w.id} value={w.id}>{w.label}</option>
-          ))}
-        </select>
-      </label>
-
-      <label>
-        From
-        <input type="datetime-local" value={from} onChange={(e) => { onUserRange?.(); setFrom(e.target.value); setDateWindow(''); }} disabled={mode === 'live'} />
-      </label>
-      <label>
-        To
-        <input type="datetime-local" value={to} onChange={(e) => { onUserRange?.(); setTo(e.target.value); setDateWindow(''); }} disabled={mode === 'live'} />
-      </label>
-
-      <button type="button" className="secondary" onClick={() => { onUserRange?.(); loadData(); }} disabled={loading || mode === 'live'}>
-        {loading ? 'Loading…' : 'Reload'}
-      </button>
       <button type="button" className={`secondary ${alertsOn ? 'active' : ''}`} onClick={onOpenAlerts}>
         Alerts
       </button>
@@ -155,24 +106,63 @@ function TripList({
   sessions,
   selectedId,
   onSelect,
-  mode,
   truncated,
   clockAhead,
   kind,
+  from,
+  setFrom,
+  to,
+  setTo,
+  dateWindow,
+  setDateWindow,
+  applyDateWindow,
+  onUserRange,
+  loading,
 }) {
   const listed = [...sessions].reverse();
-  const noun = kind === 'itag' ? 'sightings' : 'trips';
+  const noun = kind === 'itag' ? 'Sightings' : 'Trips';
   return (
     <>
+      <div className="trip-range">
+        <label>
+          Range
+          <select
+            value={dateWindow}
+            onChange={(e) => {
+              const w = DATE_WINDOWS.find((x) => x.id === e.target.value);
+              if (w) applyDateWindow(w.days, w.id);
+              else {
+                onUserRange?.();
+                setDateWindow('');
+              }
+            }}
+          >
+            <option value="">Custom</option>
+            {DATE_WINDOWS.map((w) => (
+              <option key={w.id} value={w.id}>{w.label}</option>
+            ))}
+          </select>
+        </label>
+        <div className="trip-range-row">
+          <label>
+            From
+            <input type="datetime-local" value={from} onChange={(e) => { onUserRange?.(); setFrom(e.target.value); setDateWindow(''); }} />
+          </label>
+          <label>
+            To
+            <input type="datetime-local" value={to} onChange={(e) => { onUserRange?.(); setTo(e.target.value); setDateWindow(''); }} />
+          </label>
+        </div>
+      </div>
       <div className="trip-head">
-        <h3>{mode === 'live' ? `Recent ${noun}` : (kind === 'itag' ? 'Sightings' : 'Trips')} ({listed.length})</h3>
+        <h3>{noun} ({listed.length})</h3>
       </div>
       <p className="sidebar-summary">
-        {kind === 'itag'
-          ? 'Each track is a day of reports. A tag only updates when a nearby phone sees it.'
-          : (mode === 'live'
-            ? 'Each trip is a drive. A gap of about 20 minutes starts a new one.'
-            : 'Pick a trip to see where the car went.')}
+        {loading
+          ? 'Loading…'
+          : (kind === 'itag'
+            ? 'Each track is a day of reports. A tag only updates when a nearby phone sees it.'
+            : 'Pick a trip to see where it went. A gap of about 20 minutes starts a new one.')}
       </p>
       {truncated && (
         <p className="sidebar-summary">This range is too large. Narrow the dates to see every trip.</p>
@@ -215,10 +205,6 @@ export default function App() {
   const [sessions, setSessions] = useState([]);
   const [latestFix, setLatestFix] = useState(null);
   const [truncated, setTruncated] = useState(false);
-  const [mode, setMode] = useState(loadStoredMode);
-  const [playing, setPlaying] = useState(false);
-  const [frame, setFrame] = useState(0);
-  const [speed, setSpeed] = useState(4);
   const [loading, setLoading] = useState(false);
   const [dateWindow, setDateWindow] = useState('1w');
   const [selectedSessionId, setSelectedSessionId] = useState(null);
@@ -240,19 +226,13 @@ export default function App() {
   const trackerKind = selectedTracker?.kind === 'itag' ? 'itag' : 'gps';
   const clockAhead = trackerKind === 'itag' ? 0 : TRACKER_CLOCK_AHEAD_MS;
   const sessionGap = trackerKind === 'itag' ? ITAG_SESSION_GAP_MS : undefined;
+  const rangeRef = useRef({ from, to, clockAhead });
+  rangeRef.current = { from, to, clockAhead };
 
   useEffect(() => {
     const id = setInterval(() => setLiveTick(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(MODE_STORAGE_KEY, mode);
-    } catch {
-      // ignore unavailable storage
-    }
-  }, [mode]);
 
   useEffect(() => {
     fetchJson('/api/health')
@@ -290,8 +270,6 @@ export default function App() {
     setTruncated(Boolean(data.truncated));
     const last = next[next.length - 1] || null;
     setSelectedSessionId(last?.id ?? null);
-    setFrame(last ? Math.max(0, last.points.length - 1) : 0);
-    setPlaying(false);
     setFitRequest({ token: Date.now(), mode: pinLastKnownRef.current ? 'latest' : fitMode });
   }, []);
 
@@ -308,7 +286,11 @@ export default function App() {
       const data = await fetchJson(`/api/sessions?${qs}`);
       if (gen !== loadGen.current) return;
       applySessionPayload(data, 'active');
-      setLiveFollow(false);
+      const latestAt = gpsDate(data.latest?.gps_time, clockAhead);
+      const age = latestAt ? Date.now() - latestAt.getTime() : Infinity;
+      const moving = Number(data.latest?.speed) >= 4 && age >= 0 && age < 3 * 60 * 1000;
+      const end = new Date(fromInputValue(to)).getTime();
+      setLiveFollow(moving && Number.isFinite(end) && end >= Date.now());
     } catch (err) {
       console.error(err);
     } finally {
@@ -317,43 +299,27 @@ export default function App() {
   }, [trackerId, from, to, applySessionPayload, clockAhead]);
 
   useEffect(() => {
-    if (mode === 'replay') loadData();
-  }, [loadData, mode]);
+    loadData();
+  }, [loadData]);
 
   useEffect(() => {
-    if (mode !== 'live' || !trackerId) return undefined;
-    const gen = ++loadGen.current;
+    if (!trackerId) return undefined;
     let cancelled = false;
     let cursor = null;
-    let booting = false;
-    let currentSessions = sessionsRef.current;
-    const pending = [];
 
     const applyRows = (rows) => {
       if (!rows?.length) return;
-      let next = currentSessions;
-      if (!next.length) {
-        pending.push(...rows);
-        const cutoff = Date.now() - 30 * 60 * 1000;
-        const recent = pending
-          .filter((p) => {
-            const at = gpsDate(p.gps_time, clockAhead);
-            return at && at.getTime() >= cutoff;
-          })
-          .slice(-200);
-        pending.length = 0;
-        pending.push(...recent);
-        const built = buildSessions(pending);
-        if (built.length) {
-          next = built;
-          pending.length = 0;
-        }
-      } else {
-        next = rows.reduce((acc, row) => extendSessions(acc, row, Date.now(), sessionGap), next);
+      const range = rangeRef.current;
+      const inRange = rows.filter((row) => pointInRange(row.gps_time, range.from, range.to, range.clockAhead));
+      let currentSessions = sessionsRef.current;
+      if (inRange.length && currentSessions.length) {
+        currentSessions = inRange.reduce(
+          (acc, row) => extendSessions(acc, row, Date.now(), sessionGap),
+          currentSessions,
+        );
+        sessionsRef.current = currentSessions;
+        setSessions(currentSessions);
       }
-      currentSessions = next;
-      sessionsRef.current = next;
-      setSessions(next);
       setLatestFix((prev) => {
         let next = prev;
         for (const row of rows) {
@@ -367,32 +333,18 @@ export default function App() {
     const poll = async () => {
       try {
         if (cursor == null) {
-          if (booting) return;
-          booting = true;
           const boot = await fetchJson(`/api/live/poll?tracker_id=${trackerId}&since_id=0`);
-          if (cancelled || gen !== loadGen.current) return;
+          if (cancelled) return;
           cursor = boot.cursor || 0;
-          const fromIso = storedIso(Date.now() - LIVE_LOOKBACK_MS, clockAhead);
-          const data = await fetchJson(
-            `/api/sessions?tracker_id=${trackerId}&from=${encodeURIComponent(fromIso)}`,
-          );
-          if (cancelled || gen !== loadGen.current) return;
-          applySessionPayload(data, 'active');
-          currentSessions = data.sessions || [];
-          const latestAt = gpsDate(data.latest?.gps_time, clockAhead);
-          const age = latestAt ? Date.now() - latestAt.getTime() : Infinity;
-          setLiveFollow(Number(data.latest?.speed) >= 4 && age < 3 * 60 * 1000);
-          booting = false;
           return;
         }
         const page = await fetchJson(
           `/api/live/poll?tracker_id=${trackerId}&since_id=${cursor}`,
         );
-        if (cancelled || gen !== loadGen.current) return;
+        if (cancelled) return;
         cursor = page.cursor || cursor;
         applyRows(page.rows);
       } catch (err) {
-        booting = false;
         if (!cancelled) console.error(err);
       }
     };
@@ -403,51 +355,21 @@ export default function App() {
       cancelled = true;
       clearInterval(interval);
     };
-  }, [mode, trackerId, applySessionPayload, clockAhead, sessionGap]);
+  }, [trackerId, sessionGap]);
 
   const selected = useMemo(
     () => sessions.find((s) => s.id === selectedSessionId) || null,
     [sessions, selectedSessionId],
   );
-  const replayPoints = selected?.points || [];
-
   useEffect(() => {
-    if (mode !== 'live') return;
     const last = sessions[sessions.length - 1];
     if (!last) return;
     setSelectedSessionId((currentId) => (
       currentId && sessions.some((s) => s.id === currentId) ? currentId : last.id
     ));
-  }, [mode, sessions]);
+  }, [sessions]);
 
-  useEffect(() => {
-    if (mode === 'live' || replayPoints.length === 0) return;
-    setFrame((f) => Math.min(f, replayPoints.length - 1));
-  }, [mode, replayPoints.length]);
-
-  useEffect(() => {
-    if (!playing || replayPoints.length === 0) return undefined;
-    const ms = Math.max(50, 500 / speed);
-    const id = setInterval(() => {
-      setFrame((f) => {
-        if (f >= replayPoints.length - 1) {
-          setPlaying(false);
-          return f;
-        }
-        return advancePlaybackFrame(replayPoints, f);
-      });
-    }, ms);
-    return () => clearInterval(id);
-  }, [playing, replayPoints, speed]);
-
-  const replayPoint = replayPoints.length
-    ? replayPoints[Math.min(frame, replayPoints.length - 1)]
-    : null;
-  const current = mode === 'live' ? (latestFix || replayPoint) : (replayPoint || latestFix);
-  const atEnd = replayPoints.length === 0 || frame >= replayPoints.length - 1;
-  const revealUntil = mode === 'replay' && !atEnd ? replayPoint?.gps_time : null;
-  const nowPlace = whereNow(mode === 'live' ? latestFix : current, liveTick, clockAhead, trackerKind);
-  const rangeLabel = DATE_WINDOWS.find((w) => w.id === dateWindow)?.label || 'Custom range';
+  const nowPlace = whereNow(latestFix, liveTick, clockAhead, trackerKind);
 
   const chooseTracker = useCallback((id) => {
     pinLastKnownRef.current = true;
@@ -483,8 +405,6 @@ export default function App() {
     if (!session) return;
     pinLastKnownRef.current = false;
     setSelectedSessionId(id);
-    setPlaying(false);
-    setFrame(Math.max(0, session.points.length - 1));
     setLiveFollow(false);
     setFitRequest({ token: Date.now(), mode: 'active' });
     setTripsOpen(false);
@@ -546,21 +466,27 @@ export default function App() {
   }, [alertSettings, trackerId, trackerKind]);
 
   const toolbarProps = {
-    trackers, trackerId, onTrackerChange: chooseTracker, from, setFrom, to, setTo, setDateWindow,
-    mode, dateWindow, applyDateWindow, loadData, loading, setMode,
+    trackers, trackerId, onTrackerChange: chooseTracker,
     alertsOn: alertSettings.enabled && notifyPermission === 'granted',
     onOpenAlerts: openAlerts,
-    onUserRange: releaseLastKnownPin,
   };
 
   const tripProps = {
     sessions,
     selectedId: selectedSessionId,
     onSelect: selectSession,
-    mode,
     truncated,
     clockAhead,
     kind: trackerKind,
+    from,
+    setFrom,
+    to,
+    setTo,
+    dateWindow,
+    setDateWindow,
+    applyDateWindow,
+    onUserRange: releaseLastKnownPin,
+    loading,
   };
 
   useEffect(() => {
@@ -587,11 +513,7 @@ export default function App() {
         <button type="button" className="icon-btn" onClick={() => setMenuOpen(true)} aria-label="Open menu">
           <span className="hamburger" />
         </button>
-        <span className="mobile-title">
-          TK103B · {mode === 'live' ? (
-            <span className="live-label">Now <span className="live-dot" aria-hidden="true" /></span>
-          ) : 'History'}
-        </span>
+        <span className="mobile-title">TK103B</span>
         <button
           type="button"
           className={`icon-btn events-toggle ${tripsOpen ? 'on' : ''}`}
@@ -685,30 +607,14 @@ export default function App() {
       <div className="main">
         <div className="map-wrap">
           <div className="where-card">
-            {mode === 'live' ? (
-              <>
-                <p className="where-kicker">{trackerKind === 'itag' ? 'Where is the tag' : 'Where is the car'}</p>
-                <p className={`where-answer where-${nowPlace.moving ? 'moving' : 'parked'}`}>{nowPlace.title}</p>
-                <p className="where-meta">
-                  <span className={`live-age-${latestFix ? liveUpdateFreshness(latestFix.gps_time, liveTick, clockAhead) : 'unknown'}`}>
-                    {nowPlace.detail}
-                  </span>
-                  {liveExtra && ` · ${liveExtra}`}
-                </p>
-              </>
-            ) : (
-              <>
-                <p className="where-kicker">
-                  Where it has been · {sessions.length} trip{sessions.length === 1 ? '' : 's'} · {rangeLabel}
-                </p>
-                <p className="where-answer">{selectedWhen ? selectedWhen.span : 'No trips'}</p>
-                <p className="where-meta">
-                  {selected
-                    ? `${selectedWhen.day} · ${fmtKm(selected.distance_km)} · ${fmtDuration(selected.duration_s)}`
-                    : (trackerKind === 'itag' ? 'No sightings in this range' : 'No movement long enough to count as a trip')}
-                </p>
-              </>
-            )}
+            <p className="where-kicker">{trackerKind === 'itag' ? 'Where is the tag' : 'Where is the car'}</p>
+            <p className={`where-answer where-${nowPlace.moving ? 'moving' : 'parked'}`}>{nowPlace.title}</p>
+            <p className="where-meta">
+              <span className={`live-age-${latestFix ? liveUpdateFreshness(latestFix.gps_time, liveTick, clockAhead) : 'unknown'}`}>
+                {nowPlace.detail}
+              </span>
+              {liveExtra && ` · ${liveExtra}`}
+            </p>
           </div>
           <div className="map-legend" aria-hidden="true">
             <span><i className="swatch swatch-start" /> Start</span>
@@ -718,12 +624,12 @@ export default function App() {
           <MapView
             sessions={sessions}
             activeSessionId={selectedSessionId}
-            revealUntil={revealUntil}
+            revealUntil={null}
             fitRequest={fitRequest}
             lastKnown={latestFix}
-            current={current}
-            isLive={mode === 'live'}
-            followEnabled={liveFollow && (mode === 'live' || playing)}
+            current={latestFix}
+            isLive
+            followEnabled={liveFollow}
             onUserMove={() => setLiveFollow(false)}
             onRecenter={() => setLiveFollow(true)}
             onSelectSession={selectSession}
@@ -735,7 +641,7 @@ export default function App() {
         </aside>
       </div>
 
-      <footer className={`status-bar ${mode === 'live' ? 'status-bar-live' : ''}`}>
+      <footer className="status-bar status-bar-live">
         {listedTrips.length > 0 && (
           <nav className="trip-pager" aria-label="Trips">
             <button
@@ -781,64 +687,15 @@ export default function App() {
             <span className="last-known-label">Last known —</span>
           )}
         </span>
-        {mode === 'live' ? (
-          latestFix ? (
-            <>
-              <span className="stat stat-live-primary">{nowPlace.title}</span>
-              <span className="stat">
-                Map: <strong>{liveFollow ? 'Following' : 'Free pan'}</strong>
-              </span>
-            </>
-          ) : (
-            <span className="stat">Waiting for a position…</span>
-          )
-        ) : (
+        {latestFix ? (
           <>
-            {current ? (
-              <span className="stat">Time: <strong>{fmtTime(current.gps_time, clockAhead)}</strong></span>
-            ) : (
-              <span className="stat">Pick a trip to replay it</span>
-            )}
-            {replayPoints.length > 1 && (
-              <div className="replay-controls">
-                <button
-                  type="button"
-                  className="play-btn"
-                  onClick={() => {
-                    setPlaying((p) => {
-                      if (!p && frame >= replayPoints.length - 1) setFrame(0);
-                      if (!p) setLiveFollow(true);
-                      return !p;
-                    });
-                  }}
-                  aria-label={playing ? 'Pause' : 'Play'}
-                >
-                  {playing ? '⏸' : '▶'}
-                </button>
-                <select
-                  className="speed-select"
-                  value={speed}
-                  onChange={(e) => setSpeed(Number(e.target.value))}
-                  aria-label="Playback speed"
-                >
-                  <option value={1}>1x</option>
-                  <option value={2}>2x</option>
-                  <option value={4}>4x</option>
-                  <option value={8}>8x</option>
-                  <option value={16}>16x</option>
-                </select>
-                <input
-                  className="timeline"
-                  type="range"
-                  min={0}
-                  max={Math.max(0, replayPoints.length - 1)}
-                  value={Math.min(frame, Math.max(0, replayPoints.length - 1))}
-                  onChange={(e) => { setFrame(Number(e.target.value)); setPlaying(false); }}
-                />
-                <span className="stat frame-counter">{Math.min(frame + 1, replayPoints.length)} / {replayPoints.length}</span>
-              </div>
-            )}
+            <span className="stat stat-live-primary">{nowPlace.title}</span>
+            <span className="stat">
+              Map: <strong>{liveFollow ? 'Following' : 'Free pan'}</strong>
+            </span>
           </>
+        ) : (
+          <span className="stat">Waiting for a position…</span>
         )}
         <span className="app-version" title="Release">{appVersion}</span>
       </footer>
