@@ -9,6 +9,7 @@ import {
   segmentTrack,
   trackDirections,
   tripColor,
+  presetWindow,
   windowRange,
 } from './geo';
 
@@ -172,5 +173,27 @@ describe('windowRange', () => {
     const min = '2026-06-10T00:00:00Z';
     const { start } = windowRange(30, end, min);
     expect(start.getTime()).toBe(new Date(min).getTime());
+  });
+});
+
+describe('presetWindow', () => {
+  it('ends today even when the last fix is older', () => {
+    const { start, end } = presetWindow(1, '2026-10-07T12:00:00Z');
+    const today = new Date();
+    expect(end.getFullYear()).toBe(today.getFullYear());
+    expect(end.getMonth()).toBe(today.getMonth());
+    expect(end.getDate()).toBe(today.getDate());
+    expect(end.getHours()).toBe(23);
+    expect(end.getMinutes()).toBe(59);
+    expect(start.getDate()).toBe(today.getDate());
+    expect(start.getHours()).toBe(0);
+  });
+
+  it('counts calendar days back from today', () => {
+    const { start, end } = presetWindow(7);
+    const expected = new Date(end);
+    expected.setDate(expected.getDate() - 6);
+    expected.setHours(0, 0, 0, 0);
+    expect(start.getTime()).toBe(expected.getTime());
   });
 });

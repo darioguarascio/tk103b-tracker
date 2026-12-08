@@ -331,3 +331,16 @@ export function windowRange(days, rangeEnd, rangeMin) {
   }
   return { start, end };
 }
+
+export function presetWindow(days, rangeMin) {
+  const end = new Date();
+  end.setHours(23, 59, 0, 0);
+  const start = new Date(end);
+  start.setDate(start.getDate() - Math.max(days - 1, 0));
+  start.setHours(0, 0, 0, 0);
+  if (rangeMin) {
+    const min = new Date(rangeMin);
+    if (start < min) start.setTime(min.getTime());
+  }
+  return { start, end };
+}

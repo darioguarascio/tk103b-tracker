@@ -24,7 +24,7 @@ import {
   buildSessions,
   extendSessions,
   tripColor,
-  windowRange,
+  presetWindow,
 } from './geo';
 
 function toInputValue(iso) {
@@ -273,9 +273,8 @@ export default function App() {
     fetchJson(`/api/range?tracker_id=${trackerId}`).then((r) => {
       if (cancelled) return;
       setDbRange(r);
-      const endReal = gpsDate(r?.max_time, clockAhead) || new Date();
       const minReal = gpsDate(r?.min_time, clockAhead);
-      const { start, end } = windowRange(7, endReal.toISOString(), minReal?.toISOString());
+      const { start, end } = presetWindow(7, minReal?.toISOString());
       setFrom(toInputValue(start.toISOString()));
       setTo(toInputValue(end.toISOString()));
       setDateWindow('1w');
@@ -493,9 +492,8 @@ export default function App() {
 
   const applyDateWindow = (days, id) => {
     pinLastKnownRef.current = false;
-    const endReal = gpsDate(dbRange?.max_time, clockAhead) || new Date();
     const minReal = gpsDate(dbRange?.min_time, clockAhead);
-    const { start, end } = windowRange(days, endReal.toISOString(), minReal?.toISOString());
+    const { start, end } = presetWindow(days, minReal?.toISOString());
     setFrom(toInputValue(start.toISOString()));
     setTo(toInputValue(end.toISOString()));
     setDateWindow(id);
