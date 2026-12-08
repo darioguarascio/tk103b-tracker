@@ -83,8 +83,16 @@ function pointInRange(gpsTime, from, to, aheadMs) {
   return t >= start && t <= end;
 }
 
+function pathSession(list) {
+  for (let i = list.length - 1; i >= 0; i--) {
+    const session = list[i];
+    if (session.kind !== 'park' && (session.points?.length || 0) >= 2) return session;
+  }
+  return list[list.length - 1] || null;
+}
+
 function ToolbarControls({
-  trackers, trackerId, onTrackerChange, alertsOn, onOpenAlerts,
+  trackers, trackerId, onTrackerChange, alertsOn, onOpenAlerts, followOn, onToggleFollow,
 }) {
   return (
     <>
@@ -96,6 +104,14 @@ function ToolbarControls({
           ))}
         </select>
       </label>
+      <button
+        type="button"
+        className={`secondary ${followOn ? 'active' : ''}`}
+        aria-pressed={followOn}
+        onClick={onToggleFollow}
+      >
+        Follow
+      </button>
       <button type="button" className={`secondary ${alertsOn ? 'active' : ''}`} onClick={onOpenAlerts}>
         Alerts
       </button>
@@ -304,7 +320,7 @@ export default function App() {
       const age = latestAt ? Date.now() - latestAt.getTime() : Infinity;
       const moving = Number(data.latest?.speed) >= 4 && age >= 0 && age < 3 * 60 * 1000;
       const end = new Date(fromInputValue(to)).getTime();
-      setLiveFollow(moving && Number.isFinite(end) && end >= Date.now());
+      setLiveFollow((on) => on || (moving && Number.isFinite(end) && end >= Date.now()));
     } catch (err) {
       console.error(err);
     } finally {
@@ -378,10 +394,11 @@ export default function App() {
   useEffect(() => {
     const last = sessions[sessions.length - 1];
     if (!last) return;
-    setSelectedSessionId((currentId) => (
-      currentId && sessions.some((s) => s.id === currentId) ? currentId : last.id
-    ));
-  }, [sessions]);
+    setSelectedSessionId((currentId) => {
+      if (liveFollow) return pathSession(sessions)?.id || last.id;
+      return currentId && sessions.some((s) => s.id === currentId) ? currentId : last.id;
+    });
+  }, [sessions, liveFollow]);
 
   const nowPlace = whereNow(latestFix, liveTick, clockAhead, trackerKind);
 
@@ -414,6 +431,17 @@ export default function App() {
   const releaseLastKnownPin = useCallback(() => {
     pinLastKnownRef.current = false;
   }, []);
+
+  const toggleFollow = useCallback(() => {
+    if (liveFollow) {
+      setLiveFollow(false);
+      return;
+    }
+    const target = pathSession(sessionsRef.current);
+    if (target) setSelectedSessionId(target.id);
+    setLiveFollow(true);
+    setFitRequest({ token: Date.now(), mode: 'latest' });
+  }, [liveFollow]);
 
   const selectSession = useCallback((id) => {
     const session = sessions.find((s) => s.id === id);
@@ -514,6 +542,8 @@ export default function App() {
     trackers, trackerId, onTrackerChange: chooseTracker,
     alertsOn: alertSettings.enabled && notifyPermission === 'granted',
     onOpenAlerts: openAlerts,
+    followOn: liveFollow,
+    onToggleFollow: toggleFollow,
   };
 
   const tripProps = {
@@ -687,7 +717,7 @@ export default function App() {
             isLive
             followEnabled={liveFollow}
             onUserMove={() => setLiveFollow(false)}
-            onRecenter={() => setLiveFollow(true)}
+            onRecenter={toggleFollow}
             onSelectSession={selectSession}
           />
         </div>
@@ -749,9 +779,14 @@ export default function App() {
             {trackerKind === 'itag' && latestFix.battery && (
               <span className="stat">Battery: <strong>{latestFix.battery}</strong></span>
             )}
-            <span className="stat">
-              Map: <strong>{liveFollow ? 'Following' : 'Free pan'}</strong>
-            </span>
+            <button
+              type="button"
+              className={`follow-toggle ${liveFollow ? 'active' : ''}`}
+              aria-pressed={liveFollow}
+              onClick={toggleFollow}
+            >
+              {liveFollow ? 'Following' : 'Follow'}
+            </button>
           </>
         ) : (
           <span className="stat">Waiting for a position…</span>

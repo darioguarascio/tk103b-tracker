@@ -656,6 +656,20 @@ html, body, #root {
 
 .status-bar .stat { color: var(--muted); }
 .status-bar .stat strong { color: var(--text); }
+.status-bar .follow-toggle {
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font: inherit;
+  cursor: pointer;
+}
+.status-bar .follow-toggle.active {
+  background: var(--success);
+  border-color: var(--success);
+  color: #fff;
+}
 
 .last-known {
   display: flex;
