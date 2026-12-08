@@ -19,6 +19,10 @@ export async function fetchJson(path) {
   return request(path);
 }
 
+export async function postJson(path, body) {
+  return request(path, { method: 'POST', body: JSON.stringify(body) });
+}
+
 export async function login(password) {
   return request('/api/auth/login', { method: 'POST', body: JSON.stringify({ password }) });
 }

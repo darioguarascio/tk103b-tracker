@@ -3,6 +3,7 @@ web/dist/
 .data/
 .env
 /airtags/
+/push/
 .credentials
 *.log
 .DS_Store

@@ -2,6 +2,7 @@ const express = require('express');
 const { query } = require('../db');
 const { filterPlausiblePositions, buildSessions } = require('../geo');
 const itags = require('../itags');
+const push = require('../push');
 
 const router = express.Router();
 
@@ -290,6 +291,35 @@ async function fetchLiveRows(trackerId, sinceId) {
   }
   return out;
 }
+
+router.get('/push/vapid', (_req, res) => {
+  try {
+    res.json({ publicKey: push.publicKey() });
+  } catch (err) {
+    console.error('push key error', err);
+    res.status(503).json({ error: 'push unavailable' });
+  }
+});
+
+router.post('/push/subscribe', async (req, res) => {
+  try {
+    const { rows } = await query('SELECT COALESCE(MAX(id), 0)::int AS id FROM car');
+    res.json(await push.subscribe(req.body, rows[0].id));
+  } catch (err) {
+    if (err.status === 400) return res.status(400).json({ error: err.message });
+    console.error('push subscribe error', err);
+    res.status(500).json({ error: 'subscribe failed' });
+  }
+});
+
+router.post('/push/unsubscribe', async (req, res) => {
+  try {
+    res.json(await push.unsubscribe(req.body?.endpoint));
+  } catch (err) {
+    console.error('push unsubscribe error', err);
+    res.status(500).json({ error: 'unsubscribe failed' });
+  }
+});
 
 router.get('/live/poll', async (req, res) => {
   try {

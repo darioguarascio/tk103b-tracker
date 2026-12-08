@@ -1,6 +1,7 @@
 const express = require('express');
 const path = require('path');
 const api = require('./routes/api');
+const push = require('./push');
 const { pool } = require('./db');
 const { authMiddleware, loginHandler, checkHandler, logoutHandler, authEnabled } = require('./auth');
 
@@ -30,6 +31,12 @@ app.post('/api/auth/logout', logoutHandler);
 app.use('/api', authMiddleware, api);
 
 const webDist = path.join(__dirname, '../web/dist');
+app.get('/sw.js', (_req, res) => {
+  res.set('Cache-Control', 'no-cache, no-store');
+  res.sendFile(path.join(webDist, 'sw.js'), (err) => {
+    if (err) res.status(404).end();
+  });
+});
 app.use(express.static(webDist));
 app.get('*', (req, res, next) => {
   if (req.path.startsWith('/api')) return next();
@@ -40,4 +47,5 @@ app.get('*', (req, res, next) => {
 
 app.listen(PORT, () => {
   console.log(`API listening on :${PORT}${authEnabled() ? ' (auth enabled)' : ''}`);
+  push.start();
 });

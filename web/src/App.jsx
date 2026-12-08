@@ -18,6 +18,7 @@ import {
   shouldAlert,
   showAlert,
 } from './alerts';
+import { disablePush, iosNeedsInstall, syncPush } from './push';
 import {
   DATE_WINDOWS,
   extendSessions,
@@ -215,6 +216,8 @@ export default function App() {
   const [notifyPermission, setNotifyPermission] = useState(() => (
     typeof Notification === 'undefined' ? 'unsupported' : Notification.permission
   ));
+  const [pushMode, setPushMode] = useState('off');
+  const [pushError, setPushError] = useState('');
   const [liveFollow, setLiveFollow] = useState(false);
   const [liveTick, setLiveTick] = useState(() => Date.now());
   const [fitRequest, setFitRequest] = useState({ token: 0, mode: 'all' });
@@ -440,6 +443,36 @@ export default function App() {
   };
 
   useEffect(() => {
+    let cancelled = false;
+    if (!alertSettings.enabled) {
+      setPushMode('off');
+      setPushError('');
+      disablePush().catch((err) => console.error(err));
+      return undefined;
+    }
+    if (notifyPermission !== 'granted') {
+      setPushMode('off');
+      if (notifyPermission === 'denied') disablePush().catch((err) => console.error(err));
+      return undefined;
+    }
+    setPushMode('pending');
+    syncPush(alertSettings).then((mode) => {
+      if (!cancelled) {
+        setPushMode(mode);
+        setPushError('');
+      }
+    }).catch((err) => {
+      if (!cancelled) {
+        console.error(err);
+        setPushMode('page');
+        setPushError('This browser could not register for alerts while the page is closed.');
+      }
+    });
+    return () => { cancelled = true; };
+  }, [alertSettings, notifyPermission]);
+
+  useEffect(() => {
+    if (pushMode === 'push' || pushMode === 'pending') return undefined;
     if (!alertSettings.enabled || !trackerId || trackerKind === 'itag') return undefined;
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return undefined;
     let cancelled = false;
@@ -464,7 +497,7 @@ export default function App() {
       cancelled = true;
       clearInterval(id);
     };
-  }, [alertSettings, trackerId, trackerKind]);
+  }, [alertSettings, trackerId, trackerKind, pushMode]);
 
   const toolbarProps = {
     trackers, trackerId, onTrackerChange: chooseTracker,
@@ -550,7 +583,15 @@ export default function App() {
               <button type="button" className="icon-btn" onClick={() => setAlertsOpen(false)} aria-label="Close alerts">✕</button>
             </div>
             <div className="alerts-body">
-              <p>On this browser only. Alerts show while this page is open.</p>
+              <p>
+                {pushMode === 'push'
+                  ? 'On this browser. Alerts arrive even when this page is closed.'
+                  : 'On this browser only. Alerts show while this page is open.'}
+              </p>
+              {iosNeedsInstall() && (
+                <p>On iPhone, add this site to the Home Screen, then allow alerts.</p>
+              )}
+              {pushError && <p>{pushError}</p>}
               {notifyPermission === 'unsupported' && (
                 <p>This browser cannot show notifications.</p>
               )}

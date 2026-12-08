@@ -1,0 +1,8 @@
+{
+  "name": "TK103B Tracker",
+  "short_name": "TK103B",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f1419",
+  "theme_color": "#0f1419"
+}
