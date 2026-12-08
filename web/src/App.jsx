@@ -99,6 +99,13 @@ function trackerAhead(tracker) {
   return tracker?.kind === 'itag' ? 0 : TRACKER_CLOCK_AHEAD_MS;
 }
 
+function mapsDirectionsUrl(lat, lng) {
+  const la = Number(lat);
+  const ln = Number(lng);
+  if (!Number.isFinite(la) || !Number.isFinite(ln)) return '';
+  return `https://www.google.com/maps/dir/?api=1&destination=${la},${ln}&travelmode=driving`;
+}
+
 function ToolbarControls({
   trackers, trackerId, onTrackerChange, alertsOn, onOpenAlerts, followOn, onToggleFollow, showFollow,
 }) {
@@ -736,6 +743,10 @@ export default function App() {
     const next = listedTrips[tripIndex + delta];
     if (next) selectSession(next.id);
   };
+  const gpsTracker = trackers.find((tracker) => tracker.kind !== 'itag');
+  const directionsUrl = !overview && trackerKind !== 'itag' && latestFix
+    ? mapsDirectionsUrl(latestFix.lat, latestFix.lng)
+    : mapsDirectionsUrl(gpsTracker?.lat, gpsTracker?.lng);
   const liveExtra = selected
     ? (selected.kind === 'park'
       ? `Parked ${fmtDuration(selected.duration_s)}`
@@ -858,6 +869,11 @@ export default function App() {
               <>
                 <p className="where-kicker">All trackers</p>
                 <p className="where-answer">{places.length ? `${places.length} on the map` : 'No positions yet'}</p>
+                {directionsUrl && (
+                  <a className="directions-link" href={directionsUrl} target="_blank" rel="noreferrer">
+                    Directions to the car
+                  </a>
+                )}
               </>
             ) : (
               <>
@@ -870,6 +886,11 @@ export default function App() {
                   {trackerKind === 'itag' && latestFix?.battery && ` · Battery ${latestFix.battery}`}
                   {liveExtra && ` · ${liveExtra}`}
                 </p>
+                {directionsUrl && (
+                  <a className="directions-link" href={directionsUrl} target="_blank" rel="noreferrer">
+                    {trackerKind === 'itag' ? 'Directions to the car' : 'Directions'}
+                  </a>
+                )}
               </>
             )}
           </div>
@@ -965,6 +986,11 @@ export default function App() {
             <span className="last-known-label">Last known —</span>
           )}
         </span>
+        {directionsUrl && (
+          <a className="directions-link" href={directionsUrl} target="_blank" rel="noreferrer">
+            {overview || trackerKind === 'itag' ? 'Directions to the car' : 'Directions'}
+          </a>
+        )}
         {overview ? null : latestFix ? (
           <>
             <span className="stat stat-live-primary">{nowPlace.title}</span>

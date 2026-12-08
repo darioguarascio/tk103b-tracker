@@ -344,6 +344,13 @@ export function extendSessions(sessions, point, nowMs = Date.now(), gapMs = SESS
         point_count: Number(last.point_count || 1) + 1,
       }];
     }
+    if (samePlaceKm > MIN_TRIP_KM) {
+      const gap = t - timeMs({ gps_time: last.end });
+      if (gap >= 0 && gap <= gapMs) {
+        const trip = sessionFromPoints([origin, sample], { allowShort: true, pointCount: 2 });
+        return trip ? [...sessions, trip] : sessions;
+      }
+    }
   }
 
   const lastMove = timeMs({ gps_time: last.last_move || last.end });

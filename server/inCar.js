@@ -1,4 +1,4 @@
-const { buildSessions, haversineKm } = require('./geo');
+const { haversineKm } = require('./geo');
 
 // Fiesta rides in the GPS car. Crowd fixes that matched the car stayed within
 // about 0.3 km of it, so two reports of one place can be ~0.6 km apart.
@@ -65,77 +65,83 @@ function parkFrom(points) {
   };
 }
 
-function isStay(points) {
-  return points.length >= 2 && spanKm(points) <= SAME_PLACE_KM;
+function stayEnd(sorted, index) {
+  let end = index + 1;
+  const origin = sorted[index];
+  while (end < sorted.length && haversineKm(origin, sorted[end]) <= SAME_PLACE_KM) end += 1;
+  return end;
 }
 
-function splitSettledTail(cluster) {
-  if (cluster.length < 3) return null;
-  let start = cluster.length - 1;
-  while (start > 0 && spanKm(cluster.slice(start - 1)) <= SAME_PLACE_KM) start -= 1;
-  if (cluster.length - start < 2 || start <= 0) return null;
-  return { trip: cluster.slice(0, start), stay: cluster.slice(start) };
-}
-
-function pushCluster(cluster, out) {
-  if (!cluster.length) return;
-  if (isStay(cluster) || cluster.length === 1) {
-    out.push(parkFrom(cluster));
-    return;
+function tripFrom(points) {
+  if (points.length < 2 || spanKm(points) <= SAME_PLACE_KM) return null;
+  const start = points[0];
+  const end = points[points.length - 1];
+  let km = 0;
+  const kept = [points[0]];
+  for (let i = 1; i < points.length; i++) {
+    km += haversineKm(points[i - 1], points[i]);
+    if (i < points.length - 1 && haversineKm(kept[kept.length - 1], points[i]) >= 0.05) kept.push(points[i]);
   }
-  const sessions = buildSessions(cluster, {
-    gapMs: MOVE_GAP_MS,
-    allowShort: true,
-    stepKm: 0.2,
-    keepEnd: true,
-  });
-  for (const session of sessions) {
-    const { count_end: _countEnd, ...rest } = session;
-    out.push(rest);
-  }
+  kept.push(end);
+  return {
+    id: `${start.id}-${end.id}`,
+    start: new Date(timeMs(start)).toISOString(),
+    end: new Date(timeMs(end)).toISOString(),
+    last_move: new Date(timeMs(end)).toISOString(),
+    distance_km: Math.round(km * 10) / 10,
+    duration_s: Math.max(0, Math.round((timeMs(end) - timeMs(start)) / 1000)),
+    point_count: points.length,
+    points: kept.map(placePoint),
+  };
 }
 
 function buildItagSessions(points) {
   const sorted = rejectCrowdSpikes(points);
   const sessions = [];
-  let cluster = [];
+  let i = 0;
 
-  const closeCluster = () => {
-    pushCluster(cluster, sessions);
-    cluster = [];
-  };
-
-  for (const point of sorted) {
-    if (!cluster.length) {
-      cluster = [point];
+  while (i < sorted.length) {
+    const parkedTo = stayEnd(sorted, i);
+    if (parkedTo - i >= 2) {
+      const previous = sessions[sessions.length - 1];
+      if (previous?.kind === 'park' && i > 0) {
+        const gap = timeMs(sorted[i]) - timeMs(sorted[i - 1]);
+        if (gap >= 0 && gap <= MOVE_GAP_MS) {
+          const trip = tripFrom([sorted[i - 1], sorted[i]]);
+          if (trip) sessions.push(trip);
+        }
+      }
+      sessions.push(parkFrom(sorted.slice(i, parkedTo)));
+      i = parkedTo;
       continue;
     }
 
-    if (spanKm([...cluster, point]) <= SAME_PLACE_KM) {
-      cluster.push(point);
-      continue;
+    const chunk = [sorted[i]];
+    let j = i + 1;
+    let arrived = false;
+    while (j < sorted.length) {
+      const gap = timeMs(sorted[j]) - timeMs(chunk[chunk.length - 1]);
+      if (gap > MOVE_GAP_MS) break;
+      if (stayEnd(sorted, j) - j >= 2) {
+        chunk.push(sorted[j]);
+        arrived = true;
+        break;
+      }
+      chunk.push(sorted[j]);
+      j += 1;
     }
 
-    const gap = timeMs(point) - timeMs(cluster[cluster.length - 1]);
-    if (isStay(cluster)) {
-      pushCluster(cluster, sessions);
-      cluster = [point];
-      continue;
-    }
-    if (gap > MOVE_GAP_MS) {
-      closeCluster();
-      cluster = [point];
-      continue;
-    }
-
-    cluster.push(point);
-    const split = splitSettledTail(cluster);
-    if (!split) continue;
-    pushCluster(split.trip, sessions);
-    cluster = split.stay;
+    const departed = i > 0
+      && sessions[sessions.length - 1]?.kind === 'park'
+      && timeMs(sorted[i]) - timeMs(sorted[i - 1]) <= MOVE_GAP_MS
+      ? [sorted[i - 1], ...chunk]
+      : chunk;
+    const trip = tripFrom(departed);
+    if (trip) sessions.push(trip);
+    else if (!arrived) sessions.push(parkFrom(chunk));
+    i = j;
   }
 
-  closeCluster();
   return sessions;
 }
 
