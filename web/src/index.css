@@ -673,6 +673,19 @@ html, body, #root {
   background: var(--accent);
 }
 
+.place-glyph-marker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+}
+
+.place-glyph {
+  font-size: 22px;
+  line-height: 1;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.7));
+}
+
 .leaflet-tooltip.place-label {
   max-width: 220px;
   background: rgba(15, 20, 25, 0.92);

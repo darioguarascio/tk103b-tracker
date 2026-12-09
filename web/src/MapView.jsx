@@ -38,7 +38,23 @@ function vehicleMarkerHtml(angle, live) {
   return `<span class="vehicle-body">${arrow}</span>`;
 }
 
+function glyphMarkerHtml(icons) {
+  return icons.map((icon) => `<span class="place-glyph">${escapeHtml(icon)}</span>`).join('');
+}
+
+function createGlyphIcon(icons, live) {
+  const glyphs = icons.filter(Boolean);
+  const size = live ? MARKER_SIZE_LIVE : Math.max(28, glyphs.length * 22);
+  return L.divIcon({
+    className: `car-marker place-marker place-glyph-marker ${live ? 'car-marker-live' : ''}`,
+    html: glyphMarkerHtml(glyphs),
+    iconSize: [size, live ? MARKER_SIZE_LIVE : 28],
+    iconAnchor: [size / 2, (live ? MARKER_SIZE_LIVE : 28) / 2],
+  });
+}
+
 function createVehicleIcon(current, live) {
+  if (current?.icon) return createGlyphIcon([current.icon], live);
   const heading = normalizeHeading(current?.angle);
   const size = live ? MARKER_SIZE_LIVE : MARKER_SIZE;
   return L.divIcon({
@@ -139,7 +155,9 @@ function groupPlaces(places) {
   return groups;
 }
 
-function createPlaceIcon(kind) {
+function createPlaceIcon(kind, icons) {
+  const glyphs = [...new Set((icons || []).filter(Boolean))];
+  if (glyphs.length) return createGlyphIcon(glyphs, false);
   const gps = kind !== 'itag';
   const size = gps ? 22 : 16;
   return L.divIcon({
@@ -155,7 +173,7 @@ function drawPlaces(layer, places, onSelect) {
   for (const group of groupPlaces(places)) {
     const lead = group.members.find((member) => member.kind !== 'itag') || group.members[0];
     const marker = L.marker([group.lat, group.lng], {
-      icon: createPlaceIcon(lead.kind),
+      icon: createPlaceIcon(lead.kind, group.members.map((member) => member.icon)),
       keyboard: true,
     });
     marker.bindTooltip(group.members.map((member) => escapeHtml(member.label)).join('<br>'), {
@@ -332,7 +350,7 @@ export default function MapView({
     const marker = markerRef.current;
     if (!marker || places) return;
     marker.setIcon(createVehicleIcon(current, isLive));
-  }, [isLive, current?.angle, current?.lat, current?.lng, places]);
+  }, [isLive, current?.angle, current?.lat, current?.lng, current?.icon, places]);
 
   useEffect(() => {
     const map = mapRef.current;

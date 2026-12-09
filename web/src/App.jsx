@@ -558,6 +558,7 @@ export default function App() {
       return [{
         id: String(tracker.id),
         label: trackerOptionLabel(tracker),
+        icon: tracker.icon || '',
         kind: tracker.kind === 'itag' ? 'itag' : 'gps',
         lat,
         lng,
@@ -958,7 +959,10 @@ export default function App() {
             revealUntil={overview ? null : revealUntil}
             fitRequest={fitRequest}
             lastKnown={overview || replaying ? null : latestFix}
-            current={overview ? null : (replaying ? replayPoint : latestFix)}
+            current={overview ? null : {
+              ...(replaying ? replayPoint : latestFix),
+              icon: selectedTracker?.icon || '',
+            }}
             isLive={!overview && !replaying}
             followEnabled={!overview && (liveFollow || playing)}
             places={places}
