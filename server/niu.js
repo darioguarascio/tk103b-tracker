@@ -84,12 +84,17 @@ async function loadStore() {
   };
 }
 
+function num(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
 function trackerFrom(scooter, points) {
   const last = points[points.length - 1] || null;
   const battery = Number.isFinite(Number(scooter.battery))
     ? Number(scooter.battery)
     : (last?.battery ?? null);
-  const estimated = Number(scooter.estimatedMileage);
+  const ride = scooter.lastRide && typeof scooter.lastRide === 'object' ? scooter.lastRide : null;
   return {
     id: `niu:${scooter.sn}`,
     imei: null,
@@ -105,7 +110,13 @@ function trackerFrom(scooter, points) {
     last_speed: last?.speed ?? 0,
     last_angle: 0,
     battery,
-    estimated_km: Number.isFinite(estimated) ? estimated : null,
+    estimated_km: num(scooter.estimatedMileage),
+    odometer_km: num(scooter.odometerKm),
+    battery_health: num(scooter.batteryHealth),
+    temperature: num(scooter.temperature),
+    charging: Boolean(scooter.charging),
+    locked: Boolean(scooter.locked),
+    last_ride: ride,
   };
 }
 
@@ -139,11 +150,76 @@ function inWindow(point, from, to) {
   return true;
 }
 
+function ridePoint(ms, lat, lng, speed) {
+  const latN = finite(lat, 90);
+  const lngN = finite(lng, 180);
+  if (!Number.isFinite(ms) || latN == null || lngN == null) return null;
+  return {
+    id: ms,
+    gps_time: new Date(ms).toISOString(),
+    lat: latN,
+    lng: lngN,
+    speed: Number.isFinite(speed) ? speed : 0,
+    angle: 0,
+    type: 'move',
+  };
+}
+
+function rideSession(ride) {
+  const startMs = Date.parse(ride?.start);
+  const endMs = Date.parse(ride?.end);
+  const speed = num(ride?.avgKmh) || 0;
+  const start = ridePoint(startMs, ride?.startLat, ride?.startLng, speed);
+  const end = ridePoint(endMs, ride?.endLat, ride?.endLng, speed);
+  if (!start || !end) return null;
+  const meters = num(ride.distanceM);
+  return {
+    id: `ride-${startMs}`,
+    start: start.gps_time,
+    end: end.gps_time,
+    last_move: end.gps_time,
+    distance_km: meters == null ? 0 : Math.round(meters / 100) / 10,
+    duration_s: num(ride.durationS) || Math.max(0, Math.round((endMs - startMs) / 1000)),
+    point_count: 2,
+    count_end: end.gps_time,
+    points: [start, end],
+  };
+}
+
+function overlapsRide(points, ride) {
+  const start = Date.parse(ride?.start);
+  const end = Date.parse(ride?.end);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return false;
+  const inside = points.filter((point) => point.id >= start && point.id <= end);
+  return inside.length > 2;
+}
+
+async function scooterOf(trackerId) {
+  const store = await loadStore();
+  if (!store) return null;
+  const sn = snOf(trackerId);
+  return store.scooters.find((item) => item.sn === sn) || null;
+}
+
 async function sessions(trackerId, from, to) {
   const points = await pointsForTracker(trackerId);
   const rows = points.filter((point) => inWindow(point, from, to));
+  const scooter = await scooterOf(trackerId);
+  const rides = (scooter?.rides || [])
+    .filter((ride) => !overlapsRide(points, ride))
+    .map(rideSession)
+    .filter(Boolean)
+    .filter((session) => {
+      const start = Date.parse(session.start);
+      const end = Date.parse(session.end);
+      if (from && end < Date.parse(from)) return false;
+      if (to && start > Date.parse(to)) return false;
+      return true;
+    });
+  const sessions = [...buildSessions(rows), ...rides]
+    .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
   return {
-    sessions: buildSessions(rows),
+    sessions,
     latest: points[points.length - 1] || null,
     truncated: false,
   };

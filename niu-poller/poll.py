@@ -126,6 +126,8 @@ def scooter_fix(item, info):
         "speed": data.get("nowSpeed") or 0,
         "accOn": bool(data.get("isAccOn")),
         "connected": data.get("isConnected"),
+        "charging": bool(data.get("isCharging")),
+        "locked": data.get("lockStatus") == 1,
     }
 
 
@@ -149,6 +151,109 @@ def remember(history, fix):
     })
     if len(entries) > 20000:
         del entries[:-20000]
+
+
+def as_num(value):
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if number != number or number in (float("inf"), float("-inf")):
+        return None
+    return number
+
+
+def iso_ms(ms):
+    if not isinstance(ms, (int, float)) or ms <= 0:
+        return None
+    whole = int(ms)
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(whole / 1000)) + f".{whole % 1000:03d}Z"
+
+
+def ride_from(item):
+    start = item.get("startPoint") if isinstance(item.get("startPoint"), dict) else {}
+    end = item.get("lastPoint") if isinstance(item.get("lastPoint"), dict) else {}
+    started = iso_ms(item.get("startTime"))
+    ended = iso_ms(item.get("endTime"))
+    if not started or not ended:
+        return None
+    return {
+        "id": item.get("trackId"),
+        "start": started,
+        "end": ended,
+        "startLat": as_num(start.get("lat")),
+        "startLng": as_num(start.get("lng")),
+        "endLat": as_num(end.get("lat")),
+        "endLng": as_num(end.get("lng")),
+        "distanceM": as_num(item.get("distance")),
+        "durationS": as_num(item.get("ridingtime")),
+        "avgKmh": as_num(item.get("avespeed")),
+    }
+
+
+def recent_rides(access, sn):
+    rides = []
+    seen = set()
+    cutoff = time.time() - 14 * 86400
+    for index in range(0, 40, 10):
+        code, payload = request("POST", API + "/v5/track/list/v2", token=access, body={
+            "index": str(index),
+            "pagesize": 10,
+            "sn": sn,
+        })
+        items = ((payload.get("data") or {}).get("items") or []) if isinstance(payload.get("data"), dict) else []
+        if code != 200 or payload.get("status") not in (0, None) or not items:
+            break
+        oldest = None
+        for item in items:
+            ride = ride_from(item)
+            if not ride or ride["id"] in seen:
+                continue
+            seen.add(ride["id"])
+            rides.append(ride)
+            stamp = item.get("startTime")
+            if isinstance(stamp, (int, float)):
+                oldest = stamp if oldest is None else min(oldest, stamp)
+        if len(items) < 10 or oldest is None or oldest / 1000 < cutoff:
+            break
+    rides.sort(key=lambda ride: ride["start"], reverse=True)
+    return rides[:40]
+
+
+def enrich(access, sn, fix):
+    _, tally = request("POST", API + "/motoinfo/overallTally", token=access, body={"sn": sn})
+    totals = tally.get("data") if isinstance(tally.get("data"), dict) else {}
+    if tally.get("status") == 0:
+        fix["odometerKm"] = as_num(totals.get("totalMileage"))
+        days = totals.get("bindDaysCount")
+        fix["bindDays"] = int(days) if isinstance(days, (int, float)) else None
+    _, battery = request(
+        "GET",
+        API + "/v3/motor_data/battery_info?sn=" + urllib.parse.quote(sn),
+        token=access,
+    )
+    info = battery.get("data") if isinstance(battery.get("data"), dict) else {}
+    batteries = info.get("batteries") if isinstance(info.get("batteries"), dict) else {}
+    compartment = batteries.get("compartmentA") if isinstance(batteries.get("compartmentA"), dict) else {}
+    if battery.get("status") == 0:
+        fix["batteryHealth"] = as_num(compartment.get("gradeBattery"))
+        fix["temperature"] = as_num(compartment.get("temperature"))
+    rides = recent_rides(access, sn)
+    fix["rides"] = rides
+    fix["lastRide"] = rides[0] if rides else None
+    print(
+        "extra",
+        fix.get("name") or sn,
+        "odo",
+        fix.get("odometerKm"),
+        "health",
+        fix.get("batteryHealth"),
+        "temp",
+        fix.get("temperature"),
+        "rides",
+        len(rides),
+        flush=True,
+    )
 
 
 def poll_once(access):
@@ -185,6 +290,7 @@ def poll_once(access):
         )
         if info.get("status") != 0:
             continue
+        enrich(access, sn, fix)
         remember(history, fix)
         scooters.append(fix)
     published = os.path.join(DATA, "published")

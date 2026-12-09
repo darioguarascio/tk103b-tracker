@@ -177,6 +177,27 @@ function fmtPolls(count) {
   return n === 1 ? '1 poll' : `${n} polls`;
 }
 
+function niuFacts(tracker) {
+  if (tracker?.kind !== 'niu') return '';
+  const bits = [];
+  if (tracker.odometer_km != null) bits.push(`${Math.round(tracker.odometer_km)} km`);
+  if (tracker.battery_health != null) {
+    const health = Number(tracker.battery_health);
+    bits.push(`health ${Number.isInteger(health) ? health : health.toFixed(1)}%`);
+  }
+  if (tracker.temperature != null) bits.push(`${Math.round(tracker.temperature)}°`);
+  if (tracker.charging) bits.push('Charging');
+  if (tracker.locked) bits.push('Locked');
+  const ride = tracker.last_ride;
+  const meters = Number(ride?.distanceM);
+  const seconds = Number(ride?.durationS);
+  const rideBits = ['Last ride'];
+  if (Number.isFinite(meters)) rideBits.push(`${(meters / 1000).toFixed(1)} km`);
+  if (Number.isFinite(seconds)) rideBits.push(`${Math.max(1, Math.round(seconds / 60))} min`);
+  if (rideBits.length > 1) bits.push(rideBits.join(' '));
+  return bits.join(' · ');
+}
+
 function batteryMark(level) {
   const numeric = typeof level === 'number' || (typeof level === 'string' && level.trim() !== '' && Number.isFinite(Number(level)));
   if (numeric) {
@@ -247,7 +268,7 @@ function FleetList({ trackers, nowMs, onOpen, copyCode }) {
           const detail = tracker.kind === 'itag'
             ? [tracker.code, tracker.device || 'AirTag'].filter(Boolean).join(' · ')
             : tracker.kind === 'niu'
-              ? [tracker.model || 'NIU', tracker.estimated_km != null ? `${tracker.estimated_km} km left` : ''].filter(Boolean).join(' · ')
+              ? [tracker.model || 'NIU', tracker.estimated_km != null ? `${tracker.estimated_km} km left` : '', tracker.odometer_km != null ? `${Math.round(tracker.odometer_km)} km` : ''].filter(Boolean).join(' · ')
               : 'GPS';
           const edge = tracker.kind === 'itag' ? 'var(--warn)' : tracker.kind === 'niu' ? 'var(--success)' : 'var(--accent)';
           return (
@@ -1045,6 +1066,7 @@ export default function App() {
                   {latestFix?.battery != null && latestFix.battery !== '' && (
                     <> · <BatteryIcon level={latestFix.battery} /></>
                   )}
+                  {niuFacts(selectedTracker) && ` · ${niuFacts(selectedTracker)}`}
                   {liveExtra && ` · ${liveExtra}`}
                 </p>
                 {directionsUrl && (
@@ -1166,6 +1188,9 @@ export default function App() {
             <span className="stat stat-live-primary">{nowPlace.title}</span>
             {latestFix.battery != null && latestFix.battery !== '' && (
               <span className="stat"><BatteryIcon level={latestFix.battery} /></span>
+            )}
+            {niuFacts(selectedTracker) && (
+              <span className="stat">{niuFacts(selectedTracker)}</span>
             )}
             <button
               type="button"
