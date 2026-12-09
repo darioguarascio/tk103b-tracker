@@ -284,6 +284,8 @@ function TripList({
   truncated,
   clockAhead,
   kind,
+  raw,
+  setRaw,
   from,
   setFrom,
   to,
@@ -295,7 +297,7 @@ function TripList({
   loading,
 }) {
   const listed = [...sessions].reverse();
-  const noun = kind === 'itag' ? 'Sightings' : 'Trips';
+  const noun = raw ? 'Points' : (kind === 'itag' ? 'Sightings' : 'Trips');
   return (
     <>
       <div className="trip-range">
@@ -318,6 +320,15 @@ function TripList({
             ))}
           </select>
         </label>
+        {kind === 'itag' && (
+          <label>
+            Show
+            <select value={raw ? 'raw' : 'grouped'} onChange={(e) => setRaw(e.target.value === 'raw')}>
+              <option value="grouped">Stops</option>
+              <option value="raw">All points</option>
+            </select>
+          </label>
+        )}
         <div className="trip-range-row">
           <label>
             From
@@ -336,7 +347,9 @@ function TripList({
         {loading
           ? 'Loading…'
           : (kind === 'itag'
-            ? 'Pings in the same place are one stop, however long the tag was quiet. A ping somewhere else is the trip between them.'
+            ? (raw
+              ? 'Every saved fix in this range, in order. Replay walks them one by one.'
+              : 'Pings within 700 m of the first ping of a stop are one stop, however long the tag was quiet. A ping farther away is the trip between them.')
             : 'Pick a trip to see where it went. Time parked in one place is listed from its start until it left.')}
       </p>
       {truncated && (
@@ -400,6 +413,7 @@ export default function App() {
   const [pushMode, setPushMode] = useState('off');
   const [pushError, setPushError] = useState('');
   const [liveFollow, setLiveFollow] = useState(false);
+  const [rawPoints, setRawPoints] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [replaying, setReplaying] = useState(false);
   const [frame, setFrame] = useState(0);
@@ -484,6 +498,7 @@ export default function App() {
         from: storedIso(new Date(fromInputValue(from)).getTime(), clockAhead),
         to: storedIso(new Date(fromInputValue(to)).getTime(), clockAhead),
       });
+      if (trackerKind === 'itag' && rawPoints) qs.set('raw', '1');
       const data = await fetchJson(`/api/sessions?${qs}`);
       if (gen !== loadGen.current) return;
       applySessionPayload(data, 'active');
@@ -497,7 +512,7 @@ export default function App() {
     } finally {
       if (gen === loadGen.current) setLoading(false);
     }
-  }, [overview, trackerId, from, to, applySessionPayload, clockAhead]);
+  }, [overview, trackerId, from, to, applySessionPayload, clockAhead, trackerKind, rawPoints]);
 
   useEffect(() => {
     loadData();
@@ -513,7 +528,26 @@ export default function App() {
       const range = rangeRef.current;
       const inRange = rows.filter((row) => pointInRange(row.gps_time, range.from, range.to, range.clockAhead));
       let currentSessions = sessionsRef.current;
-      if (inRange.length && currentSessions.length) {
+      if (rawPoints && trackerKind === 'itag' && inRange.length && currentSessions[0]?.kind === 'raw') {
+        const session = currentSessions[0];
+        const points = [...(session.points || [])];
+        const seen = new Set(points.map((point) => point.id));
+        for (const row of inRange) {
+          const id = Number(row.id ?? Date.parse(row.gps_time));
+          if (!Number.isFinite(id) || seen.has(id) || row.lat == null || row.lng == null) continue;
+          seen.add(id);
+          points.push({ ...row, id, speed: 0, angle: 0, type: 'tracker' });
+        }
+        points.sort((a, b) => a.id - b.id);
+        currentSessions = [{
+          ...session,
+          end: points[points.length - 1].gps_time,
+          point_count: points.length,
+          points,
+        }];
+        sessionsRef.current = currentSessions;
+        setSessions(currentSessions);
+      } else if (inRange.length && currentSessions.length) {
         currentSessions = inRange.reduce(
           (acc, row) => extendSessions(
             acc,
@@ -562,7 +596,7 @@ export default function App() {
       cancelled = true;
       clearInterval(interval);
     };
-  }, [trackerId, sessionGap, overview]);
+  }, [trackerId, sessionGap, overview, rawPoints, trackerKind]);
 
   const selected = useMemo(
     () => sessions.find((s) => s.id === selectedSessionId) || null,
@@ -804,6 +838,8 @@ export default function App() {
     truncated,
     clockAhead,
     kind: trackerKind,
+    raw: rawPoints,
+    setRaw: setRawPoints,
     from,
     setFrom,
     to,

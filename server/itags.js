@@ -1,6 +1,6 @@
 const fs = require('fs/promises');
 const path = require('path');
-const { buildItagSessions } = require('./inCar');
+const { buildItagSessions, buildRawItagSession } = require('./inCar');
 
 const ITAG_GAP_MS = 24 * 60 * 60 * 1000;
 
@@ -157,11 +157,11 @@ function inWindow(point, from, to) {
   return true;
 }
 
-async function sessions(trackerId, from, to) {
+async function sessions(trackerId, from, to, { grouped = true } = {}) {
   const points = await pointsForTracker(trackerId);
   const rows = points.filter((point) => inWindow(point, from, to));
   return {
-    sessions: buildItagSessions(rows),
+    sessions: grouped ? buildItagSessions(rows) : buildRawItagSession(rows),
     latest: points[points.length - 1] || null,
     truncated: false,
   };

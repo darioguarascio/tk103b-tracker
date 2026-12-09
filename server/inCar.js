@@ -94,6 +94,28 @@ function tripFrom(points) {
   };
 }
 
+function buildRawItagSession(points) {
+  const sorted = [...(points || [])]
+    .filter((point) => point && point.lat != null && point.lng != null && Number.isFinite(timeMs(point)))
+    .sort((a, b) => timeMs(a) - timeMs(b));
+  if (!sorted.length) return [];
+  const start = sorted[0];
+  const end = sorted[sorted.length - 1];
+  let km = 0;
+  for (let i = 1; i < sorted.length; i++) km += haversineKm(sorted[i - 1], sorted[i]);
+  return [{
+    id: `raw-${start.id}`,
+    kind: 'raw',
+    start: new Date(timeMs(start)).toISOString(),
+    end: new Date(timeMs(end)).toISOString(),
+    last_move: new Date(timeMs(end)).toISOString(),
+    distance_km: Math.round(km * 10) / 10,
+    duration_s: Math.max(0, Math.round((timeMs(end) - timeMs(start)) / 1000)),
+    point_count: sorted.length,
+    points: sorted.map(placePoint),
+  }];
+}
+
 function buildItagSessions(points) {
   const sorted = rejectCrowdSpikes(points);
   const sessions = [];
@@ -141,4 +163,5 @@ module.exports = {
   SAME_PLACE_KM,
   rejectCrowdSpikes,
   buildItagSessions,
+  buildRawItagSession,
 };

@@ -174,7 +174,8 @@ router.get('/sessions', async (req, res) => {
   if (!trackerId) return res.status(400).json({ error: 'tracker_id required' });
   if (itags.isItagId(trackerId)) {
     try {
-      res.json(await itags.sessions(trackerId, from, to));
+      const grouped = req.query.raw !== '1';
+      res.json(await itags.sessions(trackerId, from, to, { grouped }));
     } catch (err) {
       console.error('itag sessions error', err);
       res.status(500).json({ error: 'sessions failed' });

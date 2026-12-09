@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { buildItagSessions, SAME_PLACE_KM } = require('../inCar');
+const { buildItagSessions, buildRawItagSession, SAME_PLACE_KM } = require('../inCar');
 
 function point(iso, lat, lng) {
   return { id: Date.parse(iso), gps_time: iso, lat, lng, type: 'tracker', speed: 0, angle: 0 };
@@ -8,6 +8,21 @@ function point(iso, lat, lng) {
 
 test('same-place radius comes from the car comparison', () => {
   assert.equal(SAME_PLACE_KM, 0.7);
+});
+
+test('raw keeps every saved fix and does not group a stay', () => {
+  const points = [
+    point('2026-12-08T08:00:00Z', 45.5, 9.2),
+    point('2026-12-08T09:00:00Z', 45.501, 9.201),
+    point('2026-12-08T12:00:00Z', 45.502, 9.2),
+  ];
+  const sessions = buildRawItagSession(points);
+  assert.equal(sessions.length, 1);
+  assert.equal(sessions[0].kind, 'raw');
+  assert.equal(sessions[0].point_count, 3);
+  assert.equal(sessions[0].points.length, 3);
+  assert.equal(sessions[0].points[0].lat, 45.5);
+  assert.equal(sessions[0].points[2].lat, 45.502);
 });
 
 test('polls that stay in one place are one parked stop', () => {
