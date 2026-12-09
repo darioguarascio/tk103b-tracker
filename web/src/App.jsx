@@ -186,6 +186,28 @@ function batteryMark(level) {
   return null;
 }
 
+function CopyCode({ code }) {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  if (!code) return null;
+  const copy = (event) => {
+    event.stopPropagation();
+    event.preventDefault();
+    const done = () => {
+      setCopied(true);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setCopied(false), 1200);
+    };
+    navigator.clipboard?.writeText(code).then(done).catch(() => {});
+  };
+  return (
+    <span className={`copy-code${copied ? ' copied' : ''}`} title={copied ? 'Copied' : 'Copy'} onClick={copy}>
+      {copied ? 'Copied' : code}
+    </span>
+  );
+}
+
 function BatteryIcon({ level }) {
   const mark = batteryMark(level);
   if (!mark) return null;
@@ -200,7 +222,7 @@ function BatteryIcon({ level }) {
   );
 }
 
-function FleetList({ trackers, nowMs, onOpen }) {
+function FleetList({ trackers, nowMs, onOpen, copyCode }) {
   const located = trackers.filter((tracker) => Number.isFinite(Number(tracker.lat)) && Number.isFinite(Number(tracker.lng)));
   return (
     <>
@@ -230,7 +252,15 @@ function FleetList({ trackers, nowMs, onOpen }) {
                 {tracker.kind === 'itag' && <BatteryIcon level={tracker.battery} />}
               </span>
               <span className="session-span session-seen">{seen}</span>
-              <span className="session-stats">{detail}</span>
+              <span className="session-stats">
+                {tracker.kind === 'itag' ? (
+                  <>
+                    {tracker.code && (copyCode ? <CopyCode code={tracker.code} /> : tracker.code)}
+                    {tracker.code ? ' · ' : ''}
+                    {tracker.device || 'AirTag'}
+                  </>
+                ) : detail}
+              </span>
             </button>
           );
         })}
@@ -942,9 +972,13 @@ export default function App() {
             ) : (
               <>
                 <p className="where-kicker">
-                  {trackerKind === 'itag'
-                    ? `${selectedTracker?.icon ? `${selectedTracker.icon} ` : ''}${selectedTracker?.device || 'AirTag'}${selectedTracker?.code ? ` ${selectedTracker.code}` : ''}`
-                    : `${selectedTracker?.icon ? `${selectedTracker.icon} ` : ''}Where is the car`}
+                  {trackerKind === 'itag' ? (
+                    <>
+                      {selectedTracker?.icon ? `${selectedTracker.icon} ` : ''}
+                      {selectedTracker?.device || 'AirTag'}
+                      {selectedTracker?.code ? <> <CopyCode code={selectedTracker.code} /></> : null}
+                    </>
+                  ) : `${selectedTracker?.icon ? `${selectedTracker.icon} ` : ''}Where is the car`}
                 </p>
                 <p className={`where-answer where-${nowPlace.moving ? 'moving' : 'parked'}`}>{nowPlace.title}</p>
                 <p className="where-meta">
@@ -1004,7 +1038,7 @@ export default function App() {
 
         <aside className="sidebar desktop-only">
           {overview
-            ? <FleetList trackers={trackers} nowMs={liveTick} onOpen={openTracker} />
+            ? <FleetList trackers={trackers} nowMs={liveTick} onOpen={openTracker} copyCode />
             : <TripList {...tripProps} />}
         </aside>
       </div>

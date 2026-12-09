@@ -549,6 +549,17 @@ html, body, #root {
   line-height: 0;
   vertical-align: -1px;
 }
+.copy-code {
+  cursor: copy;
+  pointer-events: auto;
+  color: var(--text);
+  border-bottom: 1px dashed var(--muted);
+}
+.copy-code:hover { border-bottom-color: var(--text); }
+.copy-code.copied {
+  color: var(--success);
+  border-bottom-color: transparent;
+}
 .battery-good { color: var(--success); }
 .battery-mid { color: #eab308; }
 .battery-low { color: var(--danger); }
