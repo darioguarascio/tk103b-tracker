@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { filterPlausiblePositions, isPlausibleStep, isStationaryMove, buildSessions } = require('../geo');
+const { filterPlausiblePositions, isPlausibleStep, isStationaryMove, buildSessions, gpsFixState } = require('../geo');
 
 function move(time, lat, lng, speed = 40) {
   return {
@@ -14,6 +14,40 @@ function move(time, lat, lng, speed = 40) {
 
 test('isStationaryMove ignores non-move types', () => {
   assert.equal(isStationaryMove({ type: 'acc on', speed: 0 }), false);
+});
+
+test('a check-in without coordinates stays off the last fix', () => {
+  const state = gpsFixState({
+    row_time: '2026-12-09T09:27:22Z',
+    row_type: 'acc off',
+    row_lat: 'NaN',
+    row_lng: 'NaN',
+    fix_time: '2026-12-08T18:09:14Z',
+    fix_type: 'tracker',
+    fix_speed: 7.38,
+    fix_angle: 12,
+    fix_lat: 45.49519,
+    fix_lng: 9.15439,
+  });
+  assert.equal(state.last_seen, '2026-12-08T18:09:14Z');
+  assert.equal(state.lat, 45.49519);
+  assert.equal(state.no_fix.gps_time, '2026-12-09T09:27:22Z');
+  assert.equal(state.no_fix.type, 'acc off');
+});
+
+test('a located check-in clears the empty signal', () => {
+  const state = gpsFixState({
+    row_time: '2026-12-09T12:00:00Z',
+    row_type: 'tracker',
+    row_lat: 45.5,
+    row_lng: 9.15,
+    fix_time: '2026-12-09T12:00:00Z',
+    fix_type: 'tracker',
+    fix_lat: 45.5,
+    fix_lng: 9.15,
+  });
+  assert.equal(state.no_fix, null);
+  assert.equal(state.last_seen, '2026-12-09T12:00:00Z');
 });
 
 test('filterPlausiblePositions drops stationary fixes', () => {

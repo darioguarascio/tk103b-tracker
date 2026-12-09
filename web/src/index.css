@@ -841,6 +841,7 @@ html, body, #root {
 }
 
 .status-bar .stat { color: var(--muted); }
+.status-bar .stat-no-fix { color: var(--warn); }
 .status-bar .stat strong { color: var(--text); }
 .status-bar .follow-toggle {
   border: 1px solid var(--border);

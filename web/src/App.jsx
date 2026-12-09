@@ -427,6 +427,7 @@ export default function App() {
   const overview = trackerId === MAIN_TRACKER;
   const selectedTracker = trackers.find((t) => String(t.id) === String(trackerId));
   const trackerKind = selectedTracker?.kind === 'itag' ? 'itag' : 'gps';
+  const gpsNoFix = trackers.find((tracker) => tracker.kind !== 'itag')?.no_fix;
   const clockAhead = trackerKind === 'itag' ? 0 : TRACKER_CLOCK_AHEAD_MS;
   const sessionGap = trackerKind === 'itag' ? ITAG_SESSION_GAP_MS : undefined;
   const rangeRef = useRef({ from, to, clockAhead });
@@ -1133,6 +1134,11 @@ export default function App() {
           <a className="directions-link" href={directionsUrl} target="_blank" rel="noreferrer">
             {overview || trackerKind === 'itag' ? 'Directions to the car' : 'Directions'}
           </a>
+        )}
+        {(overview || trackerKind !== 'itag') && gpsNoFix?.gps_time && (
+          <span className="stat stat-no-fix">
+            No position · {fmtSeen(gpsNoFix.gps_time, liveTick, TRACKER_CLOCK_AHEAD_MS)}
+          </span>
         )}
         {overview ? null : latestFix ? (
           <>

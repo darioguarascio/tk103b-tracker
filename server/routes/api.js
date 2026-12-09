@@ -1,6 +1,6 @@
 const express = require('express');
 const { query } = require('../db');
-const { filterPlausiblePositions, buildSessions } = require('../geo');
+const { filterPlausiblePositions, buildSessions, gpsFixState } = require('../geo');
 const itags = require('../itags');
 const push = require('../push');
 const { mapTiles } = require('../tiles');
@@ -15,9 +15,10 @@ const SAMPLE_SECONDS = 60;
 router.get('/trackers', async (_req, res) => {
   const { rows } = await query(`
     SELECT t.id, t.imei, t.label, t.updated_at,
-           GREATEST(t.updated_at, COALESCE(c.gps_time, t.updated_at)) AS last_seen,
-           ST_X(c.coords) AS lng, ST_Y(c.coords) AS lat,
-           c.type AS last_type, c.speed AS last_speed, c.angle AS last_angle
+           c.gps_time AS row_time, c.type AS row_type,
+           ST_Y(c.coords) AS row_lat, ST_X(c.coords) AS row_lng,
+           v.gps_time AS fix_time, v.type AS fix_type, v.speed AS fix_speed, v.angle AS fix_angle,
+           ST_Y(v.coords) AS fix_lat, ST_X(v.coords) AS fix_lng
     FROM tracker t
     LEFT JOIN LATERAL (
       SELECT gps_time, coords, type, speed, angle
@@ -26,6 +27,16 @@ router.get('/trackers', async (_req, res) => {
       ORDER BY gps_time DESC
       LIMIT 1
     ) c ON true
+    LEFT JOIN LATERAL (
+      SELECT gps_time, coords, type, speed, angle
+      FROM car
+      WHERE tracker_id = t.id
+        AND coords IS NOT NULL
+        AND ST_Y(coords) BETWEEN -90 AND 90
+        AND ST_X(coords) BETWEEN -180 AND 180
+      ORDER BY gps_time DESC
+      LIMIT 1
+    ) v ON true
     ORDER BY t.id
   `);
   let tags = [];
@@ -36,7 +47,15 @@ router.get('/trackers', async (_req, res) => {
   } catch (err) {
     console.error('itags list error', err);
   }
-  res.json([...rows.map((row) => ({ ...row, kind: 'gps', icon: gpsIcon })), ...tags]);
+  res.json([...rows.map((row) => ({
+    id: row.id,
+    imei: row.imei,
+    label: row.label,
+    updated_at: row.updated_at,
+    ...gpsFixState(row),
+    kind: 'gps',
+    icon: gpsIcon,
+  })), ...tags]);
 });
 
 router.get('/positions/latest', async (req, res) => {

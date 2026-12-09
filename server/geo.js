@@ -35,6 +35,32 @@ function isStationaryMove(point) {
   return point.type === 'move' && Number(point.speed ?? 0) <= 0;
 }
 
+function finiteCoord(value, limit) {
+  const n = Number(value);
+  return Number.isFinite(n) && Math.abs(n) <= limit ? n : null;
+}
+
+function gpsFixState(row) {
+  const fixLat = finiteCoord(row?.fix_lat, 90);
+  const fixLng = finiteCoord(row?.fix_lng, 180);
+  const rowLat = finiteCoord(row?.row_lat, 90);
+  const rowLng = finiteCoord(row?.row_lng, 180);
+  const rowTime = row?.row_time ? new Date(row.row_time).getTime() : NaN;
+  const fixTime = row?.fix_time ? new Date(row.fix_time).getTime() : NaN;
+  const hasFix = fixLat != null && fixLng != null;
+  const rowHasFix = rowLat != null && rowLng != null;
+  const noFix = !rowHasFix && Number.isFinite(rowTime) && (!Number.isFinite(fixTime) || rowTime >= fixTime);
+  return {
+    last_seen: hasFix ? row.fix_time : null,
+    lat: fixLat,
+    lng: fixLng,
+    last_type: hasFix ? row.fix_type || null : null,
+    last_speed: hasFix ? row.fix_speed : null,
+    last_angle: hasFix ? row.fix_angle : null,
+    no_fix: noFix ? { gps_time: row.row_time, type: row.row_type || null } : null,
+  };
+}
+
 function filterPlausiblePositions(points) {
   if (!points?.length) return [];
 
@@ -259,6 +285,7 @@ function buildSessions(points, { gapMs = SESSION_GAP_MS, allowShort = false, ste
 
 module.exports = {
   filterPlausiblePositions,
+  gpsFixState,
   segmentTrack,
   haversineKm,
   isPlausibleStep,
