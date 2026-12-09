@@ -198,10 +198,10 @@ function FleetList({ trackers, nowMs, onOpen }) {
               key={tracker.id}
               type="button"
               className="session-item"
+              style={{ borderRightColor: tracker.kind === 'itag' ? 'var(--warn)' : 'var(--accent)' }}
               onClick={() => onOpen(tracker.id)}
             >
               <span className="session-day">
-                <i className={`session-swatch ${tracker.kind === 'itag' ? 'swatch-tag' : 'swatch-gps'}`} />
                 {tracker.icon ? <span className="tracker-icon">{tracker.icon}</span> : null}
                 {tracker.label || tracker.imei}
               </span>
@@ -298,10 +298,9 @@ function TripList({
               type="button"
               className={`session-item ${session.kind === 'park' ? 'park' : ''} ${selectedId === session.id ? 'selected' : ''}`}
               onClick={() => onSelect(session.id)}
-              style={{ borderLeftColor: color }}
+              style={{ borderRightColor: color }}
             >
               <span className="session-day">
-                <i className="session-swatch" style={{ background: color }} />
                 {when.day}
               </span>
               <span className="session-span">{when.span}</span>
