@@ -9,9 +9,11 @@ services:
     environment:
       PORT: 3001
       AIRTAGS_DIR: /airtags
+      NIU_DIR: /niu
       PUSH_DIR: /push
     volumes:
       - ${AIRTAGS_HOST_DIR:-./airtags}:/airtags:ro
+      - ${NIU_HOST_DIR:-./niu/published}:/niu:ro
       - ${PUSH_HOST_DIR:-./push}:/push
     restart: unless-stopped
     depends_on:

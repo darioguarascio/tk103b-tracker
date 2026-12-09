@@ -2,6 +2,7 @@ const express = require('express');
 const { query } = require('../db');
 const { filterPlausiblePositions, buildSessions, gpsFixState } = require('../geo');
 const itags = require('../itags');
+const niu = require('../niu');
 const push = require('../push');
 const { mapTiles } = require('../tiles');
 
@@ -40,12 +41,18 @@ router.get('/trackers', async (_req, res) => {
     ORDER BY t.id
   `);
   let tags = [];
+  let scooters = [];
   let gpsIcon = null;
   try {
     tags = await itags.listTrackers();
     gpsIcon = await itags.iconFor('gps');
   } catch (err) {
     console.error('itags list error', err);
+  }
+  try {
+    scooters = await niu.listTrackers();
+  } catch (err) {
+    console.error('niu list error', err);
   }
   res.json([...rows.map((row) => ({
     id: row.id,
@@ -55,7 +62,7 @@ router.get('/trackers', async (_req, res) => {
     ...gpsFixState(row),
     kind: 'gps',
     icon: gpsIcon,
-  })), ...tags]);
+  })), ...tags, ...scooters]);
 });
 
 router.get('/positions/latest', async (req, res) => {
@@ -201,6 +208,15 @@ router.get('/sessions', async (req, res) => {
     }
     return;
   }
+  if (niu.isNiuId(trackerId)) {
+    try {
+      res.json(await niu.sessions(trackerId, from, to));
+    } catch (err) {
+      console.error('niu sessions error', err);
+      res.status(500).json({ error: 'sessions failed' });
+    }
+    return;
+  }
 
   try {
     const params = [trackerId, PATH_TYPES];
@@ -284,6 +300,10 @@ router.get('/range', async (req, res) => {
   const { tracker_id, from, to } = req.query;
   if (itags.isItagId(tracker_id)) {
     res.json(await itags.range(tracker_id));
+    return;
+  }
+  if (niu.isNiuId(tracker_id)) {
+    res.json(await niu.range(tracker_id));
     return;
   }
   const params = [];
@@ -389,6 +409,10 @@ router.get('/live/poll', async (req, res) => {
     const sinceId = parseInt(req.query.since_id || '0', 10);
     if (itags.isItagId(trackerId)) {
       res.json(await itags.poll(trackerId, sinceId));
+      return;
+    }
+    if (niu.isNiuId(trackerId)) {
+      res.json(await niu.poll(trackerId, sinceId));
       return;
     }
     if (!sinceId) {

@@ -97,7 +97,7 @@ function pathSession(list) {
 const MAIN_TRACKER = 'main';
 
 function trackerAhead(tracker) {
-  return tracker?.kind === 'itag' ? 0 : TRACKER_CLOCK_AHEAD_MS;
+  return tracker?.kind === 'itag' || tracker?.kind === 'niu' ? 0 : TRACKER_CLOCK_AHEAD_MS;
 }
 
 function trackerOptionLabel(tracker) {
@@ -178,11 +178,17 @@ function fmtPolls(count) {
 }
 
 function batteryMark(level) {
+  const numeric = typeof level === 'number' || (typeof level === 'string' && level.trim() !== '' && Number.isFinite(Number(level)));
+  if (numeric) {
+    const pct = Math.max(0, Math.min(100, Math.round(Number(level))));
+    const tone = pct >= 60 ? 'good' : pct >= 30 ? 'mid' : 'low';
+    return { tone, width: Math.max(2, Math.round((pct / 100) * 16)), label: `${pct}%` };
+  }
   const value = String(level || '').trim().toLowerCase();
-  if (value === 'full') return { tone: 'good', width: 16 };
-  if (value === 'medium') return { tone: 'mid', width: 10 };
-  if (value === 'low') return { tone: 'low', width: 5 };
-  if (value === 'very low') return { tone: 'low', width: 2 };
+  if (value === 'full') return { tone: 'good', width: 16, label: 'Full' };
+  if (value === 'medium') return { tone: 'mid', width: 10, label: 'Medium' };
+  if (value === 'low') return { tone: 'low', width: 5, label: 'Low' };
+  if (value === 'very low') return { tone: 'low', width: 2, label: 'Very Low' };
   return null;
 }
 
@@ -212,12 +218,15 @@ function BatteryIcon({ level }) {
   const mark = batteryMark(level);
   if (!mark) return null;
   return (
-    <span className={`battery battery-${mark.tone}`} title={level} aria-label={`Battery ${level}`}>
+    <span className={`battery battery-${mark.tone}`} title={mark.label} aria-label={`Battery ${mark.label}`}>
       <svg viewBox="0 0 26 14" width="22" height="12" aria-hidden="true">
         <rect x="0.75" y="0.75" width="21.5" height="12.5" rx="2" fill="none" stroke="currentColor" strokeWidth="1.5" />
         <rect x="23.2" y="4.2" width="2" height="5.6" rx="0.6" fill="currentColor" />
         <rect x="2.5" y="2.6" width={mark.width} height="8.8" rx="1" fill="currentColor" />
       </svg>
+      {typeof level === 'number' || (typeof level === 'string' && Number.isFinite(Number(level))) ? (
+        <span className="battery-pct">{mark.label}</span>
+      ) : null}
     </span>
   );
 }
@@ -237,19 +246,22 @@ function FleetList({ trackers, nowMs, onOpen, copyCode }) {
           const seen = tracker.last_seen ? fmtSeen(tracker.last_seen, nowMs, trackerAhead(tracker)) : 'No position yet';
           const detail = tracker.kind === 'itag'
             ? [tracker.code, tracker.device || 'AirTag'].filter(Boolean).join(' · ')
-            : 'GPS';
+            : tracker.kind === 'niu'
+              ? [tracker.model || 'NIU', tracker.estimated_km != null ? `${tracker.estimated_km} km left` : ''].filter(Boolean).join(' · ')
+              : 'GPS';
+          const edge = tracker.kind === 'itag' ? 'var(--warn)' : tracker.kind === 'niu' ? 'var(--success)' : 'var(--accent)';
           return (
             <button
               key={tracker.id}
               type="button"
               className="session-item"
-              style={{ borderRightColor: tracker.kind === 'itag' ? 'var(--warn)' : 'var(--accent)' }}
+              style={{ borderRightColor: edge }}
               onClick={() => onOpen(tracker.id)}
             >
               <span className="session-day">
                 {tracker.icon ? <span className="tracker-icon">{tracker.icon}</span> : null}
                 {tracker.label || tracker.imei}
-                {tracker.kind === 'itag' && <BatteryIcon level={tracker.battery} />}
+                <BatteryIcon level={tracker.battery} />
               </span>
               <span className="session-span session-seen">{seen}</span>
               <span className="session-stats">
@@ -426,9 +438,11 @@ export default function App() {
   const pinLastKnownRef = useRef(false);
   const overview = trackerId === MAIN_TRACKER;
   const selectedTracker = trackers.find((t) => String(t.id) === String(trackerId));
-  const trackerKind = selectedTracker?.kind === 'itag' ? 'itag' : 'gps';
-  const gpsNoFix = trackers.find((tracker) => tracker.kind !== 'itag')?.no_fix;
-  const clockAhead = trackerKind === 'itag' ? 0 : TRACKER_CLOCK_AHEAD_MS;
+  const trackerKind = selectedTracker?.kind === 'itag' || selectedTracker?.kind === 'niu'
+    ? selectedTracker.kind
+    : 'gps';
+  const gpsNoFix = trackers.find((tracker) => tracker.kind === 'gps')?.no_fix;
+  const clockAhead = trackerKind === 'gps' ? TRACKER_CLOCK_AHEAD_MS : 0;
   const sessionGap = trackerKind === 'itag' ? ITAG_SESSION_GAP_MS : undefined;
   const rangeRef = useRef({ from, to, clockAhead });
   rangeRef.current = { from, to, clockAhead };
@@ -647,7 +661,7 @@ export default function App() {
         id: String(tracker.id),
         label: trackerOptionLabel(tracker),
         icon: tracker.icon || '',
-        kind: tracker.kind === 'itag' ? 'itag' : 'gps',
+        kind: tracker.kind === 'itag' || tracker.kind === 'niu' ? tracker.kind : 'gps',
         lat,
         lng,
       }];
@@ -791,7 +805,7 @@ export default function App() {
 
   useEffect(() => {
     if (pushMode === 'push' || pushMode === 'pending') return undefined;
-    if (!alertSettings.enabled || !trackerId || overview || trackerKind === 'itag') return undefined;
+    if (!alertSettings.enabled || !trackerId || overview || trackerKind !== 'gps') return undefined;
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return undefined;
     let cancelled = false;
     let cursor = null;
@@ -1015,6 +1029,12 @@ export default function App() {
                       {selectedTracker?.device || 'AirTag'}
                       {selectedTracker?.code ? <> <CopyCode code={selectedTracker.code} /></> : null}
                     </>
+                  ) : trackerKind === 'niu' ? (
+                    <>
+                      {selectedTracker?.icon ? `${selectedTracker.icon} ` : ''}
+                      {selectedTracker?.label || 'Scooter'}
+                      {selectedTracker?.model ? ` · ${selectedTracker.model}` : ''}
+                    </>
                   ) : `${selectedTracker?.icon ? `${selectedTracker.icon} ` : ''}Where is the car`}
                 </p>
                 <p className={`where-answer where-${nowPlace.moving ? 'moving' : 'parked'}`}>{nowPlace.title}</p>
@@ -1022,7 +1042,7 @@ export default function App() {
                   <span className={`live-age-${latestFix ? liveUpdateFreshness(latestFix.gps_time, liveTick, clockAhead) : 'unknown'}`}>
                     {nowPlace.detail}
                   </span>
-                  {trackerKind === 'itag' && latestFix?.battery && (
+                  {latestFix?.battery != null && latestFix.battery !== '' && (
                     <> · <BatteryIcon level={latestFix.battery} /></>
                   )}
                   {liveExtra && ` · ${liveExtra}`}
@@ -1040,6 +1060,7 @@ export default function App() {
               <>
                 <span><i className="swatch swatch-gps" /> GPS</span>
                 <span><i className="swatch swatch-tag" /> AirTag</span>
+                <span><i className="swatch swatch-niu" /> Scooter</span>
               </>
             ) : (
               <>
@@ -1135,7 +1156,7 @@ export default function App() {
             {overview || trackerKind === 'itag' ? 'Directions to the car' : 'Directions'}
           </a>
         )}
-        {(overview || trackerKind !== 'itag') && gpsNoFix?.gps_time && (
+        {(overview || trackerKind === 'gps') && gpsNoFix?.gps_time && (
           <span className="stat stat-no-fix">
             No position · {fmtSeen(gpsNoFix.gps_time, liveTick, TRACKER_CLOCK_AHEAD_MS)}
           </span>
@@ -1143,7 +1164,7 @@ export default function App() {
         {overview ? null : latestFix ? (
           <>
             <span className="stat stat-live-primary">{nowPlace.title}</span>
-            {trackerKind === 'itag' && latestFix.battery && (
+            {latestFix.battery != null && latestFix.battery !== '' && (
               <span className="stat"><BatteryIcon level={latestFix.battery} /></span>
             )}
             <button

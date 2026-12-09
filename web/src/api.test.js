@@ -91,6 +91,14 @@ describe('sortTrackersByLastSeen', () => {
     ]);
     expect(rows.map((row) => row.label)).toEqual(['Tag', 'Car', 'Old', 'None']);
   });
+
+  it('keeps a scooter clock in real UTC', () => {
+    const rows = sortTrackersByLastSeen([
+      { label: 'Scooter', kind: 'niu', last_seen: '2026-12-09T12:00:00Z' },
+      { label: 'Car', kind: 'gps', last_seen: '2026-12-09T13:30:00Z' },
+    ]);
+    expect(rows.map((row) => row.label)).toEqual(['Scooter', 'Car']);
+  });
 });
 
 describe('liveUpdateFreshness', () => {

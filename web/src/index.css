@@ -563,6 +563,7 @@ html, body, #root {
 .battery-good { color: var(--success); }
 .battery-mid { color: #eab308; }
 .battery-low { color: var(--danger); }
+.battery-pct { margin-left: 4px; font-size: 12px; line-height: 1; font-variant-numeric: tabular-nums; }
 .session-span {
   min-width: 0;
   overflow: hidden;
@@ -674,6 +675,7 @@ html, body, #root {
 .swatch-end { background: #dc2626; }
 .swatch-gps, .session-swatch.swatch-gps { background: var(--accent); }
 .swatch-tag, .session-swatch.swatch-tag { background: var(--warn); }
+.swatch-niu, .session-swatch.swatch-niu { background: var(--success); }
 
 .place-marker .place-pin {
   display: block;
@@ -722,6 +724,10 @@ html, body, #root {
   border-color: var(--warn);
 }
 
+.place-glyph-niu {
+  border-color: var(--success);
+}
+
 .place-glyph-marker.car-marker-live .place-glyph {
   position: relative;
   z-index: 2;
@@ -735,6 +741,10 @@ html, body, #root {
 
 .place-glyph-marker.place-glyph-tag-marker.car-marker-live .live-ping {
   background: rgba(245, 158, 11, 0.45);
+}
+
+.place-glyph-marker.place-glyph-niu-marker.car-marker-live .live-ping {
+  background: rgba(34, 197, 94, 0.45);
 }
 
 .leaflet-tooltip.place-label {

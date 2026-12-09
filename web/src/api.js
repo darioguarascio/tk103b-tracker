@@ -141,7 +141,7 @@ function whenPhrase(at, now) {
 
 export function sortTrackersByLastSeen(trackers) {
   const seen = (tracker) => {
-    const at = gpsDate(tracker?.last_seen, tracker?.kind === 'itag' ? 0 : TRACKER_CLOCK_AHEAD_MS);
+    const at = gpsDate(tracker?.last_seen, tracker?.kind === 'itag' || tracker?.kind === 'niu' ? 0 : TRACKER_CLOCK_AHEAD_MS);
     return at ? at.getTime() : Number.NEGATIVE_INFINITY;
   };
   return [...(trackers || [])].sort((a, b) => {

@@ -41,12 +41,18 @@ function vehicleMarkerHtml(angle, live) {
 const GLYPH_SIZE = 32;
 const GLYPH_GAP = 4;
 
+function glyphClass(kind) {
+  if (kind === 'itag') return 'tag';
+  if (kind === 'niu') return 'niu';
+  return 'gps';
+}
+
 function glyphMarkerHtml(items, live) {
   const pings = live
     ? '<span class="live-ping"></span><span class="live-ping live-ping-delay"></span>'
     : '';
   const glyphs = items.map((item) => {
-    const kind = item.kind === 'itag' ? 'tag' : 'gps';
+    const kind = glyphClass(item.kind);
     return `<span class="place-glyph place-glyph-${kind}">${escapeHtml(item.icon)}</span>`;
   }).join('');
   return pings + glyphs;
@@ -55,9 +61,11 @@ function glyphMarkerHtml(items, live) {
 function createGlyphIcon(items, live) {
   const glyphs = items.filter((item) => item?.icon);
   const width = glyphs.length * GLYPH_SIZE + Math.max(0, glyphs.length - 1) * GLYPH_GAP;
-  const tag = glyphs.length > 0 && glyphs.every((item) => item.kind === 'itag');
+  const markerKind = glyphs.length > 0 && glyphs.every((item) => glyphClass(item.kind) === glyphClass(glyphs[0].kind))
+    ? glyphClass(glyphs[0].kind)
+    : 'gps';
   return L.divIcon({
-    className: `car-marker place-marker place-glyph-marker ${live ? 'car-marker-live' : ''} ${tag ? 'place-glyph-tag-marker' : ''}`,
+    className: `car-marker place-marker place-glyph-marker ${live ? 'car-marker-live' : ''} ${markerKind === 'tag' ? 'place-glyph-tag-marker' : ''} ${markerKind === 'niu' ? 'place-glyph-niu-marker' : ''}`,
     html: glyphMarkerHtml(glyphs, live),
     iconSize: [width, GLYPH_SIZE],
     iconAnchor: [width / 2, GLYPH_SIZE / 2],
@@ -68,7 +76,7 @@ function createVehicleIcon(current, live) {
   if (current?.icon) {
     return createGlyphIcon([{
       icon: current.icon,
-      kind: current.kind === 'itag' ? 'itag' : 'gps',
+      kind: current.kind === 'itag' || current.kind === 'niu' ? current.kind : 'gps',
     }], live);
   }
   const heading = normalizeHeading(current?.angle);
@@ -176,7 +184,7 @@ function createPlaceIcon(kind, members) {
   const seen = new Set();
   for (const member of members || []) {
     if (!member?.icon) continue;
-    const itemKind = member.kind === 'itag' ? 'itag' : 'gps';
+    const itemKind = member.kind === 'itag' || member.kind === 'niu' ? member.kind : 'gps';
     const key = `${itemKind}:${member.icon}`;
     if (seen.has(key)) continue;
     seen.add(key);
