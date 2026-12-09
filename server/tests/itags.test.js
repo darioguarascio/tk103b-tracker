@@ -11,7 +11,8 @@ test('isItagId recognizes tag tracker ids', () => {
 test('displayName prefers the names file', () => {
   const tag = { id: 'e4d7ab52-b63e-4ece-ab08-75f41db2d071', name: 'Accessory 75F41DB2' };
   assert.equal(displayName(tag, { '75F41DB2': 'Fiesta' }), 'Fiesta');
-  assert.equal(displayName(tag, {}), 'Accessory 75F41DB2');
+  assert.equal(displayName(tag, {}), 'AirTag 75F41DB2');
+  assert.equal(displayName({ ...tag, model: 'iPod9,1' }, {}), 'iPod touch 75F41DB2');
 });
 
 test('pointsFor keeps sightings and the newer cache fix', () => {

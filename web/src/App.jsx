@@ -99,6 +99,14 @@ function trackerAhead(tracker) {
   return tracker?.kind === 'itag' ? 0 : TRACKER_CLOCK_AHEAD_MS;
 }
 
+function trackerOptionLabel(tracker) {
+  const label = tracker.label || tracker.imei || 'Tracker';
+  if (tracker.kind === 'itag' && tracker.code && !label.includes(tracker.code)) {
+    return `${label} · ${tracker.code}`;
+  }
+  return label;
+}
+
 function mapsDirectionsUrl(lat, lng) {
   const la = Number(lat);
   const ln = Number(lng);
@@ -116,7 +124,7 @@ function ToolbarControls({
         <select value={trackerId} onChange={(e) => onTrackerChange(e.target.value)}>
           <option value={MAIN_TRACKER}>Main</option>
           {trackers.map((t) => (
-            <option key={t.id} value={t.id}>{t.label || t.imei}</option>
+            <option key={t.id} value={t.id}>{trackerOptionLabel(t)}</option>
           ))}
         </select>
       </label>
@@ -163,7 +171,7 @@ function FleetList({ trackers, nowMs, onOpen }) {
         {trackers.map((tracker) => {
           const seen = tracker.last_seen ? fmtAge(tracker.last_seen, nowMs, trackerAhead(tracker)) : 'No position yet';
           const detail = tracker.kind === 'itag'
-            ? (tracker.battery ? `Battery ${tracker.battery}` : 'AirTag')
+            ? [tracker.code, tracker.device || 'AirTag', tracker.battery ? `Battery ${tracker.battery}` : ''].filter(Boolean).join(' · ')
             : 'GPS';
           return (
             <button
@@ -528,7 +536,7 @@ export default function App() {
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) return [];
       return [{
         id: String(tracker.id),
-        label: tracker.label || tracker.imei || 'Tracker',
+        label: trackerOptionLabel(tracker),
         kind: tracker.kind === 'itag' ? 'itag' : 'gps',
         lat,
         lng,
@@ -877,7 +885,11 @@ export default function App() {
               </>
             ) : (
               <>
-                <p className="where-kicker">{trackerKind === 'itag' ? 'Where is the tag' : 'Where is the car'}</p>
+                <p className="where-kicker">
+                  {trackerKind === 'itag'
+                    ? `${selectedTracker?.device || 'AirTag'}${selectedTracker?.code ? ` ${selectedTracker.code}` : ''}`
+                    : 'Where is the car'}
+                </p>
                 <p className={`where-answer where-${nowPlace.moving ? 'moving' : 'parked'}`}>{nowPlace.title}</p>
                 <p className="where-meta">
                   <span className={`live-age-${latestFix ? liveUpdateFreshness(latestFix.gps_time, liveTick, clockAhead) : 'unknown'}`}>

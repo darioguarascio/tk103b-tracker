@@ -25,10 +25,21 @@ async function readJson(file) {
   }
 }
 
+function tagCode(id) {
+  const tail = String(id || '').split('-').pop() || '';
+  return tail.slice(0, 8).toUpperCase();
+}
+
+function deviceLabel(model) {
+  if (String(model || '').startsWith('iPod')) return 'iPod touch';
+  return 'AirTag';
+}
+
 function displayName(tag, names) {
-  const tail = String(tag.id || '').split('-').pop() || '';
-  const key = tail.slice(0, 8).toUpperCase();
-  return names?.[key] || tag.name || key || 'AirTag';
+  const code = tagCode(tag.id);
+  if (names?.[code]) return names[code];
+  if (code) return `${deviceLabel(tag.model)} ${code}`;
+  return tag.name || 'AirTag';
 }
 
 function pointAt(ms, lat, lng, battery) {
@@ -108,6 +119,8 @@ async function listTrackers() {
       id: `itag:${id}`,
       imei: null,
       label: displayName(tag, store.names),
+      code: tagCode(id),
+      device: deviceLabel(tag.model),
       kind: 'itag',
       updated_at: last?.gps_time || null,
       last_seen: last?.gps_time || null,
@@ -160,6 +173,8 @@ async function poll(trackerId, sinceId) {
 module.exports = {
   ITAG_GAP_MS,
   isItagId,
+  tagCode,
+  deviceLabel,
   displayName,
   pointsFor,
   listTrackers,
