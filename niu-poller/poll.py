@@ -22,8 +22,9 @@ UA = (
     "manager/4.10.1 (android; IN2020 11);lang=en-US;clientIdentifier=Overseas;"
     "timezone=Europe/Rome;model=IN2020;deviceName=IN2020;ostype=android"
 )
-STILL_S = 300
-MOVE_S = 120
+STILL_S = 60
+RUN_S = 15
+EXTRA_S = 300
 
 
 def read_json(path):
@@ -256,6 +257,25 @@ def enrich(access, sn, fix):
     )
 
 
+def running(fix):
+    return bool(fix.get("accOn")) or (fix.get("speed") or 0) >= 1
+
+
+def shifted(prev, fix):
+    if not prev or prev.get("lat") is None or fix.get("lat") is None:
+        return False
+    try:
+        from math import asin, cos, radians, sin, sqrt
+        lat1, lon1 = radians(float(prev["lat"])), radians(float(prev["lng"]))
+        lat2, lon2 = radians(float(fix["lat"])), radians(float(fix["lng"]))
+        dlat, dlon = lat2 - lat1, lon2 - lon1
+        h = sin(dlat / 2) ** 2 + cos(lat1) * cos(lat2) * sin(dlon / 2) ** 2
+        km = 2 * 6371 * asin(min(1, sqrt(h)))
+    except (TypeError, ValueError):
+        return False
+    return km >= 0.03
+
+
 def poll_once(access):
     code, listing = request("GET", API + "/v5/scooter/list", token=access)
     items = ((listing.get("data") or {}).get("items") or []) if isinstance(listing.get("data"), dict) else []
@@ -263,6 +283,10 @@ def poll_once(access):
     if listing.get("status") not in (0, None) or not items:
         return None
     scooters = []
+    previous = {
+        item.get("sn"): item
+        for item in (read_json(os.path.join(DATA, "published", "niu.cache.json")) or {}).get("scooters") or []
+    }
     history_path = os.path.join(DATA, "published", "niu.history.json")
     history_doc = read_json(history_path) or {"scooters": {}}
     history = history_doc.setdefault("scooters", {})
@@ -290,18 +314,34 @@ def poll_once(access):
         )
         if info.get("status") != 0:
             continue
-        enrich(access, sn, fix)
+        now = time.time()
+        was_on = running(previous.get(sn) or {})
+        is_on = running(fix)
+        extra_due = sn not in extra_at or now - extra_at[sn] >= EXTRA_S or (was_on and not is_on)
+        if extra_due:
+            enrich(access, sn, fix)
+            extra_at[sn] = now
+        else:
+            prev = previous.get(sn) or {}
+            for key in ("odometerKm", "bindDays", "batteryHealth", "temperature", "rides", "lastRide"):
+                if key in prev:
+                    fix[key] = prev[key]
         remember(history, fix)
         scooters.append(fix)
     published = os.path.join(DATA, "published")
     write_json(os.path.join(published, "niu.cache.json"), {"scooters": scooters})
     write_json(history_path, {"scooters": history})
-    return scooters
+    return scooters, previous
 
 
-def wait_for(scooters):
-    moving = any((scooter.get("speed") or 0) >= 4 or scooter.get("accOn") for scooter in scooters or [])
-    return MOVE_S if moving else STILL_S
+extra_at = {}
+
+
+def wait_for(scooters, previous):
+    for scooter in scooters or []:
+        if running(scooter) or shifted(previous.get(scooter.get("sn")), scooter):
+            return RUN_S
+    return STILL_S
 
 
 def main():
@@ -309,11 +349,12 @@ def main():
         delay = STILL_S
         try:
             access = token()
-            scooters = poll_once(access) if access else None
-            if scooters is None and access:
+            result = poll_once(access) if access else None
+            if result is None and access:
                 login(read_json(os.path.join(DATA, "account.json")) or {})
-            elif scooters is not None:
-                delay = wait_for(scooters)
+            elif result is not None:
+                scooters, previous = result
+                delay = wait_for(scooters, previous)
         except Exception as err:
             print("poll_error", type(err).__name__, flush=True)
         print("next", delay, flush=True)

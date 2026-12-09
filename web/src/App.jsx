@@ -183,7 +183,7 @@ function niuFacts(tracker) {
   if (tracker.odometer_km != null) bits.push(`${Math.round(tracker.odometer_km)} km`);
   if (tracker.battery_health != null) {
     const health = Number(tracker.battery_health);
-    bits.push(`health ${Number.isInteger(health) ? health : health.toFixed(1)}%`);
+    bits.push(`grade ${Number.isInteger(health) ? health : health.toFixed(1)}%`);
   }
   if (tracker.temperature != null) bits.push(`${Math.round(tracker.temperature)}°`);
   if (tracker.charging) bits.push('Charging');
@@ -591,6 +591,7 @@ export default function App() {
             Date.now(),
             sessionGap,
             trackerKind === 'itag' ? ITAG_SAME_PLACE_KM : undefined,
+            trackerKind === 'niu' ? 0.05 : undefined,
           ),
           currentSessions,
         );

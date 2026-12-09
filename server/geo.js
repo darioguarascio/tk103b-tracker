@@ -165,7 +165,7 @@ function publicPoint(point) {
   };
 }
 
-function sessionFromPoints(points, { allowShort = false, pointCount, countEnd } = {}) {
+function sessionFromPoints(points, { allowShort = false, pointCount, countEnd, stepKm = PATH_STEP_KM } = {}) {
   const clean = points.map(normalizePoint).filter(Boolean);
   if (!clean.length) return null;
   if (!allowShort && (clean.length < 2 || tripSpanKm(clean) < MIN_TRIP_KM)) return null;
@@ -181,7 +181,7 @@ function sessionFromPoints(points, { allowShort = false, pointCount, countEnd } 
     duration_s: Math.max(0, Math.round((timeMs(end) - timeMs(start)) / 1000)),
     point_count: Number.isFinite(count) && count > 0 ? count : clean.length,
     count_end: countEnd || toIso(end.gps_time),
-    points: simplifyPath(clean).map(publicPoint),
+    points: simplifyPath(clean, stepKm).map(publicPoint),
   };
 }
 
@@ -233,7 +233,7 @@ function buildSessions(points, { gapMs = SESSION_GAP_MS, allowShort = false, ste
     if (keepEnd && tail && batch.length && batch[batch.length - 1] !== tail) {
       if (haversineKm(batch[batch.length - 1], tail) >= 0.02) batch.push(tail);
     }
-    const session = sessionFromPoints(batch, { allowShort, pointCount: collected, countEnd: lastAt });
+    const session = sessionFromPoints(batch, { allowShort, pointCount: collected, countEnd: lastAt, stepKm });
     if (session) sessions.push(session);
     else pushPark();
     batch = [];

@@ -200,7 +200,7 @@ export function tripColor(session) {
   return TRIP_COLORS[slot % TRIP_COLORS.length];
 }
 
-export function sessionFromPoints(points, { allowShort = false, pointCount } = {}) {
+export function sessionFromPoints(points, { allowShort = false, pointCount, stepKm = PATH_STEP_KM } = {}) {
   const clean = points.map(normalizePoint).filter(Boolean);
   if (!clean.length) return null;
   if (!allowShort && (clean.length < 2 || tripSpanKm(clean) < MIN_TRIP_KM)) return null;
@@ -215,7 +215,7 @@ export function sessionFromPoints(points, { allowShort = false, pointCount } = {
     distance_km: Math.round(pathDistanceKm(clean) * 10) / 10,
     duration_s: Math.max(0, Math.round((timeMs(end) - timeMs(start)) / 1000)),
     point_count: Number.isFinite(count) && count > 0 ? count : clean.length,
-    points: simplifyPath(clean).map(publicPoint),
+    points: simplifyPath(clean, stepKm).map(publicPoint),
   };
 }
 
@@ -315,7 +315,8 @@ export function buildSessions(points) {
   return sessions;
 }
 
-export function extendSessions(sessions, point, nowMs = Date.now(), gapMs = SESSION_GAP_MS, samePlaceKm = MIN_TRIP_KM) {
+export function extendSessions(sessions, point, nowMs = Date.now(), gapMs = SESSION_GAP_MS, samePlaceKm = MIN_TRIP_KM, stepKm) {
+  const step = stepKm ?? PATH_STEP_KM;
   const sample = normalizePoint(point);
   if (!sample) return sessions;
   if (sample.type && sample.type !== 'move' && sample.type !== 'tracker') return sessions;
@@ -325,7 +326,7 @@ export function extendSessions(sessions, point, nowMs = Date.now(), gapMs = SESS
   const last = sessions[sessions.length - 1];
   if (!last?.points?.length) {
     if (nowMs - t > gapMs) return sessions;
-    const born = sessionFromPoints([sample], { allowShort: true });
+    const born = sessionFromPoints([sample], { allowShort: true, stepKm: step });
     return born ? [born] : sessions;
   }
 
@@ -347,7 +348,7 @@ export function extendSessions(sessions, point, nowMs = Date.now(), gapMs = SESS
     if (samePlaceKm > MIN_TRIP_KM) {
       const gap = t - timeMs({ gps_time: last.end });
       if (gap >= 0) {
-        const trip = sessionFromPoints([origin, sample], { allowShort: true, pointCount: 2 });
+        const trip = sessionFromPoints([origin, sample], { allowShort: true, pointCount: 2, stepKm: step });
         return trip ? [...sessions, trip] : sessions;
       }
     }
@@ -375,15 +376,15 @@ export function extendSessions(sessions, point, nowMs = Date.now(), gapMs = SESS
         points: [publicPoint(sample)],
       }];
     }
-    const born = sessionFromPoints([sample], { allowShort: true });
+    const born = sessionFromPoints([sample], { allowShort: true, stepKm: step });
     return born ? [...sessions, born] : sessions;
   }
 
   const collected = Number(last.point_count || last.points.length) + 1;
-  if (dist < PATH_STEP_KM) {
+  if (dist < step) {
     return [...sessions.slice(0, -1), { ...last, point_count: collected }];
   }
-  const rebuilt = sessionFromPoints([...last.points, sample], { allowShort: true, pointCount: collected });
+  const rebuilt = sessionFromPoints([...last.points, sample], { allowShort: true, pointCount: collected, stepKm: step });
   if (!rebuilt) return sessions;
   return [...sessions.slice(0, -1), rebuilt];
 }

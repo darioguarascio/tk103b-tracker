@@ -216,7 +216,7 @@ async function sessions(trackerId, from, to) {
       if (to && start > Date.parse(to)) return false;
       return true;
     });
-  const sessions = [...buildSessions(rows), ...rides]
+  const sessions = [...buildSessions(rows, { stepKm: 0.05, keepEnd: true }), ...rides]
     .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
   return {
     sessions,

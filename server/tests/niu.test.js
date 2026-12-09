@@ -19,6 +19,33 @@ function withStore(cache, history, fn) {
     });
 }
 
+test('a running scooter keeps fixes closer than the car step', async () => {
+  const t0 = Date.parse('2026-12-09T10:00:00.000Z');
+  const entries = [0, 1, 2].map((i) => ({
+    gpsTime: new Date(t0 + i * 15000).toISOString(),
+    lat: 45.48 + i * 0.0009,
+    lng: 9.2,
+    battery: 40,
+    speed: 25,
+  }));
+  await withStore({
+    scooters: [{
+      sn: 'ABC',
+      name: 'samui',
+      lat: entries[2].lat,
+      lng: 9.2,
+      gpsTime: entries[2].gpsTime,
+      battery: 40,
+      speed: 25,
+    }],
+  }, { scooters: { ABC: { entries } } }, async () => {
+    const data = await niu.sessions('niu:ABC', '2026-12-09T00:00:00.000Z', '2026-12-09T23:59:00.000Z');
+    const trip = data.sessions.find((session) => (session.points || []).length >= 3);
+    assert.ok(trip);
+    assert.equal(trip.points.length, 3);
+  });
+});
+
 test('lists a scooter with battery and last seen', async () => {
   await withStore({
     scooters: [{
