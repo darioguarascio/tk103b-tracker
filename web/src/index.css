@@ -151,6 +151,16 @@ html, body, #root {
 .toolbar button:hover { background: var(--accent-dim); }
 .toolbar button.secondary { background: var(--border); }
 .toolbar button.active { background: var(--success); }
+.toolbar button.home-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  flex: 0 0 auto;
+}
+.toolbar button.home-btn.active { background: var(--accent); color: white; }
 
 .alerts-overlay {
   position: fixed;
@@ -1122,6 +1132,11 @@ html, body, #root {
 
   .drawer-body.toolbar button {
     width: 100%;
+  }
+
+  .drawer-body.toolbar > button.home-btn {
+    width: 34px;
+    align-self: flex-start;
   }
 
   .status-bar {

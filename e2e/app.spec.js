@@ -12,7 +12,8 @@ test.describe('TK103B app', () => {
   test('loads the tracker shell with the main map', async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('header.toolbar')).toBeVisible();
-    await expect(page.getByLabel('Tracker')).toContainText('Main');
+    await expect(page.getByRole('button', { name: 'Main' })).toBeVisible();
+    await expect(page.getByLabel('Tracker')).not.toContainText('Main');
     await expect(page.locator('.status-bar-live .last-known')).toBeVisible();
     await expect(page.locator('.app-version')).toContainText(/ci|dev|e2e|v/i);
   });

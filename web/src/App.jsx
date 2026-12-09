@@ -114,15 +114,34 @@ function mapsDirectionsUrl(lat, lng) {
   return `https://www.google.com/maps/dir/?api=1&destination=${la},${ln}&travelmode=driving`;
 }
 
+function HomeIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+      <path fill="currentColor" d="M8 1.2 1 7.2h1.6V14h4.2V9.4h2.4V14H13.4V7.2H15L8 1.2z" />
+    </svg>
+  );
+}
+
 function ToolbarControls({
   trackers, trackerId, onTrackerChange, alertsOn, onOpenAlerts, followOn, onToggleFollow, showFollow,
 }) {
+  const overview = trackerId === MAIN_TRACKER;
   return (
     <>
+      <button
+        type="button"
+        className={`secondary home-btn ${overview ? 'active' : ''}`}
+        aria-label="Main"
+        aria-pressed={overview}
+        title="Main"
+        onClick={() => onTrackerChange(MAIN_TRACKER)}
+      >
+        <HomeIcon />
+      </button>
       <label>
         Tracker
-        <select value={trackerId} onChange={(e) => onTrackerChange(e.target.value)}>
-          <option value={MAIN_TRACKER}>Main</option>
+        <select value={overview ? '' : trackerId} onChange={(e) => onTrackerChange(e.target.value)}>
+          <option value="" disabled>Select a tracker</option>
           {trackers.map((t) => (
             <option key={t.id} value={t.id}>{trackerOptionLabel(t)}</option>
           ))}
@@ -555,6 +574,7 @@ export default function App() {
     if (String(id) === MAIN_TRACKER) {
       pinLastKnownRef.current = false;
       fleetFitKey.current = '';
+      setMenuOpen(false);
       setTrackerId(MAIN_TRACKER);
       setLiveFollow(false);
       setPlaying(false);
@@ -768,6 +788,16 @@ export default function App() {
       <header className="mobile-header">
         <button type="button" className="icon-btn" onClick={() => setMenuOpen(true)} aria-label="Open menu">
           <span className="hamburger" />
+        </button>
+        <button
+          type="button"
+          className={`icon-btn ${overview ? 'on' : ''}`}
+          aria-label="Main"
+          aria-pressed={overview}
+          title="Main"
+          onClick={() => chooseTracker(MAIN_TRACKER)}
+        >
+          <HomeIcon />
         </button>
         <span className="mobile-title">TK103B</span>
         <button
