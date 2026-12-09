@@ -29,12 +29,14 @@ router.get('/trackers', async (_req, res) => {
     ORDER BY t.id
   `);
   let tags = [];
+  let gpsIcon = null;
   try {
     tags = await itags.listTrackers();
+    gpsIcon = await itags.iconFor('gps');
   } catch (err) {
     console.error('itags list error', err);
   }
-  res.json([...rows.map((row) => ({ ...row, kind: 'gps' })), ...tags]);
+  res.json([...rows.map((row) => ({ ...row, kind: 'gps', icon: gpsIcon })), ...tags]);
 });
 
 router.get('/positions/latest', async (req, res) => {

@@ -538,6 +538,11 @@ html, body, #root {
   border: 2px solid #fff;
   flex-shrink: 0;
 }
+.tracker-icon {
+  font-size: 15px;
+  line-height: 1;
+  flex: 0 0 auto;
+}
 .session-span {
   min-width: 0;
   overflow: hidden;

@@ -35,9 +35,22 @@ function deviceLabel(model) {
   return 'AirTag';
 }
 
+function nameRecord(names, code) {
+  const value = names?.[code];
+  if (typeof value === 'string') return { name: value, icon: '' };
+  if (value && typeof value === 'object') {
+    return {
+      name: typeof value.name === 'string' ? value.name.trim() : '',
+      icon: typeof value.icon === 'string' ? value.icon.trim() : '',
+    };
+  }
+  return { name: '', icon: '' };
+}
+
 function displayName(tag, names) {
   const code = tagCode(tag.id);
-  if (names?.[code]) return names[code];
+  const named = nameRecord(names, code).name;
+  if (named) return named;
   if (code) return `${deviceLabel(tag.model)} ${code}`;
   return tag.name || 'AirTag';
 }
@@ -115,10 +128,12 @@ async function listTrackers() {
     const tag = store.tags.find((item) => item.id === id) || { id, name: id };
     const points = pointsFor(tag, store.history[id]);
     const last = points[points.length - 1] || null;
+    const named = nameRecord(store.names, tagCode(id));
     trackers.push({
       id: `itag:${id}`,
       imei: null,
       label: displayName(tag, store.names),
+      icon: named.icon || null,
       code: tagCode(id),
       device: deviceLabel(tag.model),
       kind: 'itag',
@@ -162,6 +177,12 @@ async function range(trackerId) {
   };
 }
 
+async function iconFor(code) {
+  const store = await loadStore();
+  if (!store) return null;
+  return nameRecord(store.names, code).icon || null;
+}
+
 async function poll(trackerId, sinceId) {
   const points = await pointsForTracker(trackerId);
   const maxId = points.length ? points[points.length - 1].id : 0;
@@ -176,6 +197,8 @@ module.exports = {
   tagCode,
   deviceLabel,
   displayName,
+  nameRecord,
+  iconFor,
   pointsFor,
   listTrackers,
   sessions,

@@ -102,10 +102,10 @@ function trackerAhead(tracker) {
 
 function trackerOptionLabel(tracker) {
   const label = tracker.label || tracker.imei || 'Tracker';
-  if (tracker.kind === 'itag' && tracker.code && !label.includes(tracker.code)) {
-    return `${label} · ${tracker.code}`;
-  }
-  return label;
+  const text = tracker.kind === 'itag' && tracker.code && !label.includes(tracker.code)
+    ? `${label} · ${tracker.code}`
+    : label;
+  return tracker.icon ? `${tracker.icon} ${text}` : text;
 }
 
 function mapsDirectionsUrl(lat, lng) {
@@ -202,6 +202,7 @@ function FleetList({ trackers, nowMs, onOpen }) {
             >
               <span className="session-day">
                 <i className={`session-swatch ${tracker.kind === 'itag' ? 'swatch-tag' : 'swatch-gps'}`} />
+                {tracker.icon ? <span className="tracker-icon">{tracker.icon}</span> : null}
                 {tracker.label || tracker.imei}
               </span>
               <span className="session-span session-seen">{seen}</span>
@@ -918,8 +919,8 @@ export default function App() {
               <>
                 <p className="where-kicker">
                   {trackerKind === 'itag'
-                    ? `${selectedTracker?.device || 'AirTag'}${selectedTracker?.code ? ` ${selectedTracker.code}` : ''}`
-                    : 'Where is the car'}
+                    ? `${selectedTracker?.icon ? `${selectedTracker.icon} ` : ''}${selectedTracker?.device || 'AirTag'}${selectedTracker?.code ? ` ${selectedTracker.code}` : ''}`
+                    : `${selectedTracker?.icon ? `${selectedTracker.icon} ` : ''}Where is the car`}
                 </p>
                 <p className={`where-answer where-${nowPlace.moving ? 'moving' : 'parked'}`}>{nowPlace.title}</p>
                 <p className="where-meta">
