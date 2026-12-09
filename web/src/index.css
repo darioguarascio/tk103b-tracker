@@ -542,6 +542,16 @@ html, body, #root {
   line-height: 1;
   flex: 0 0 auto;
 }
+.battery {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  line-height: 0;
+  vertical-align: -1px;
+}
+.battery-good { color: var(--success); }
+.battery-mid { color: #eab308; }
+.battery-low { color: var(--danger); }
 .session-span {
   min-width: 0;
   overflow: hidden;
