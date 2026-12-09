@@ -962,6 +962,7 @@ export default function App() {
             current={overview ? null : {
               ...(replaying ? replayPoint : latestFix),
               icon: selectedTracker?.icon || '',
+              kind: trackerKind,
             }}
             isLive={!overview && !replaying}
             followEnabled={!overview && (liveFollow || playing)}

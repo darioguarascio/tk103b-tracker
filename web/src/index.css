@@ -673,17 +673,48 @@ html, body, #root {
   background: var(--accent);
 }
 
-.place-glyph-marker {
+.leaflet-div-icon.place-glyph-marker {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 1px;
+  gap: 4px;
+  background: transparent;
+  border: none;
 }
 
 .place-glyph {
-  font-size: 22px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid var(--accent);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  font-size: 17px;
   line-height: 1;
-  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.7));
+}
+
+.place-glyph-tag {
+  border-color: var(--warn);
+}
+
+.place-glyph-marker.car-marker-live .place-glyph {
+  position: relative;
+  z-index: 2;
+}
+
+.place-glyph-marker.car-marker-live .live-ping {
+  width: 32px;
+  height: 32px;
+  margin: -16px 0 0 -16px;
+}
+
+.place-glyph-marker.place-glyph-tag-marker.car-marker-live .live-ping {
+  background: rgba(245, 158, 11, 0.45);
 }
 
 .leaflet-tooltip.place-label {

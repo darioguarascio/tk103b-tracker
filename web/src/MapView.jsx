@@ -38,23 +38,39 @@ function vehicleMarkerHtml(angle, live) {
   return `<span class="vehicle-body">${arrow}</span>`;
 }
 
-function glyphMarkerHtml(icons) {
-  return icons.map((icon) => `<span class="place-glyph">${escapeHtml(icon)}</span>`).join('');
+const GLYPH_SIZE = 32;
+const GLYPH_GAP = 4;
+
+function glyphMarkerHtml(items, live) {
+  const pings = live
+    ? '<span class="live-ping"></span><span class="live-ping live-ping-delay"></span>'
+    : '';
+  const glyphs = items.map((item) => {
+    const kind = item.kind === 'itag' ? 'tag' : 'gps';
+    return `<span class="place-glyph place-glyph-${kind}">${escapeHtml(item.icon)}</span>`;
+  }).join('');
+  return pings + glyphs;
 }
 
-function createGlyphIcon(icons, live) {
-  const glyphs = icons.filter(Boolean);
-  const size = live ? MARKER_SIZE_LIVE : Math.max(28, glyphs.length * 22);
+function createGlyphIcon(items, live) {
+  const glyphs = items.filter((item) => item?.icon);
+  const width = glyphs.length * GLYPH_SIZE + Math.max(0, glyphs.length - 1) * GLYPH_GAP;
+  const tag = glyphs.length > 0 && glyphs.every((item) => item.kind === 'itag');
   return L.divIcon({
-    className: `car-marker place-marker place-glyph-marker ${live ? 'car-marker-live' : ''}`,
-    html: glyphMarkerHtml(glyphs),
-    iconSize: [size, live ? MARKER_SIZE_LIVE : 28],
-    iconAnchor: [size / 2, (live ? MARKER_SIZE_LIVE : 28) / 2],
+    className: `car-marker place-marker place-glyph-marker ${live ? 'car-marker-live' : ''} ${tag ? 'place-glyph-tag-marker' : ''}`,
+    html: glyphMarkerHtml(glyphs, live),
+    iconSize: [width, GLYPH_SIZE],
+    iconAnchor: [width / 2, GLYPH_SIZE / 2],
   });
 }
 
 function createVehicleIcon(current, live) {
-  if (current?.icon) return createGlyphIcon([current.icon], live);
+  if (current?.icon) {
+    return createGlyphIcon([{
+      icon: current.icon,
+      kind: current.kind === 'itag' ? 'itag' : 'gps',
+    }], live);
+  }
   const heading = normalizeHeading(current?.angle);
   const size = live ? MARKER_SIZE_LIVE : MARKER_SIZE;
   return L.divIcon({
@@ -155,8 +171,17 @@ function groupPlaces(places) {
   return groups;
 }
 
-function createPlaceIcon(kind, icons) {
-  const glyphs = [...new Set((icons || []).filter(Boolean))];
+function createPlaceIcon(kind, members) {
+  const glyphs = [];
+  const seen = new Set();
+  for (const member of members || []) {
+    if (!member?.icon) continue;
+    const itemKind = member.kind === 'itag' ? 'itag' : 'gps';
+    const key = `${itemKind}:${member.icon}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    glyphs.push({ icon: member.icon, kind: itemKind });
+  }
   if (glyphs.length) return createGlyphIcon(glyphs, false);
   const gps = kind !== 'itag';
   const size = gps ? 22 : 16;
@@ -173,7 +198,7 @@ function drawPlaces(layer, places, onSelect) {
   for (const group of groupPlaces(places)) {
     const lead = group.members.find((member) => member.kind !== 'itag') || group.members[0];
     const marker = L.marker([group.lat, group.lng], {
-      icon: createPlaceIcon(lead.kind, group.members.map((member) => member.icon)),
+      icon: createPlaceIcon(lead.kind, group.members),
       keyboard: true,
     });
     marker.bindTooltip(group.members.map((member) => escapeHtml(member.label)).join('<br>'), {
@@ -350,7 +375,7 @@ export default function MapView({
     const marker = markerRef.current;
     if (!marker || places) return;
     marker.setIcon(createVehicleIcon(current, isLive));
-  }, [isLive, current?.angle, current?.lat, current?.lng, current?.icon, places]);
+  }, [isLive, current?.angle, current?.lat, current?.lng, current?.icon, current?.kind, places]);
 
   useEffect(() => {
     const map = mapRef.current;
