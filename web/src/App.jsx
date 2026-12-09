@@ -3,7 +3,7 @@ import MapView from './MapView';
 import {
   TRACKER_CLOCK_AHEAD_MS,
   fetchJson,
-  fmtAge,
+  fmtSeen,
   fmtDuration,
   fmtKm,
   fmtTime,
@@ -70,7 +70,7 @@ function whereNow(fix, nowMs, aheadMs = TRACKER_CLOCK_AHEAD_MS, kind = 'gps') {
   return {
     moving,
     title: kind === 'itag' ? 'Last sighting' : (moving ? `Moving · ${Math.round(speed)} km/h` : 'Parked'),
-    detail: fmtAge(fix.gps_time, nowMs, aheadMs),
+    detail: fmtSeen(fix.gps_time, nowMs, aheadMs),
   };
 }
 
@@ -188,7 +188,7 @@ function FleetList({ trackers, nowMs, onOpen }) {
       </p>
       <div className="event-list">
         {trackers.map((tracker) => {
-          const seen = tracker.last_seen ? fmtAge(tracker.last_seen, nowMs, trackerAhead(tracker)) : 'No position yet';
+          const seen = tracker.last_seen ? fmtSeen(tracker.last_seen, nowMs, trackerAhead(tracker)) : 'No position yet';
           const detail = tracker.kind === 'itag'
             ? [tracker.code, tracker.device || 'AirTag', tracker.battery ? `Battery ${tracker.battery}` : ''].filter(Boolean).join(' · ')
             : 'GPS';
@@ -203,7 +203,7 @@ function FleetList({ trackers, nowMs, onOpen }) {
                 <i className={`session-swatch ${tracker.kind === 'itag' ? 'swatch-tag' : 'swatch-gps'}`} />
                 {tracker.label || tracker.imei}
               </span>
-              <span className="session-span">{seen}</span>
+              <span className="session-span session-seen">{seen}</span>
               <span className="session-stats">{detail}</span>
             </button>
           );
@@ -1019,9 +1019,8 @@ export default function App() {
             <>
               <span className="last-known-label">Last known</span>
               <strong>{fmtLatLng(latestFix)}</strong>
-              <strong>{fmtTime(latestFix.gps_time, clockAhead)}</strong>
               <span className={`last-known-age live-age-${liveUpdateFreshness(latestFix.gps_time, liveTick, clockAhead)}`}>
-                {fmtAge(latestFix.gps_time, liveTick, clockAhead)}
+                {fmtSeen(latestFix.gps_time, liveTick, clockAhead)}
               </span>
             </>
           ) : (

@@ -99,6 +99,54 @@ export function fmtAge(iso, nowMs = Date.now(), aheadMs = TRACKER_CLOCK_AHEAD_MS
   return `${days}d ${hr % 24}h ago`;
 }
 
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function clockHm(d) {
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function agoPhrase(sec) {
+  if (sec < 60) return 'just now';
+  const min = Math.floor(sec / 60);
+  if (min < 60) return min === 1 ? '1m ago' : `${min}m ago`;
+  const hr = Math.floor(min / 60);
+  const rem = min % 60;
+  if (hr < 24) {
+    const hours = hr === 1 ? '1h' : `${hr}h`;
+    return rem ? `${hours} ${rem}m ago` : `${hours} ago`;
+  }
+  const days = Math.floor(hr / 24);
+  if (days < 14) return days === 1 ? '1d ago' : `${days}d ago`;
+  const weeks = Math.floor(days / 7);
+  if (days < 60) return weeks === 1 ? '1w ago' : `${weeks}w ago`;
+  const months = Math.floor(days / 30);
+  if (days < 365) return months === 1 ? '1mo ago' : `${months}mo ago`;
+  const years = Math.floor(days / 365);
+  return years === 1 ? '1y ago' : `${years}y ago`;
+}
+
+function whenPhrase(at, now) {
+  const dayAt = Date.UTC(at.getFullYear(), at.getMonth(), at.getDate());
+  const dayNow = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const dayDiff = Math.round((dayNow - dayAt) / 86400000);
+  const time = clockHm(at);
+  if (dayDiff <= 0) return `today at ${time}`;
+  if (dayDiff === 1) return `yesterday at ${time}`;
+  if (dayDiff < 7) return `${WEEKDAYS[at.getDay()]} at ${time}`;
+  const date = `${at.getDate()} ${MONTHS[at.getMonth()]}`;
+  const stamped = at.getFullYear() === now.getFullYear() ? date : `${date} ${at.getFullYear()}`;
+  return `${stamped} at ${time}`;
+}
+
+export function fmtSeen(iso, nowMs = Date.now(), aheadMs = TRACKER_CLOCK_AHEAD_MS) {
+  const at = gpsDate(iso, aheadMs);
+  if (!at) return '—';
+  let sec = Math.floor((nowMs - at.getTime()) / 1000);
+  if (sec < 0) sec = 0;
+  return `${whenPhrase(at, new Date(nowMs))} · ${agoPhrase(sec)}`;
+}
+
 export function fmtRelativeAgo(iso, nowMs = Date.now()) {
   return fmtAge(iso, nowMs);
 }

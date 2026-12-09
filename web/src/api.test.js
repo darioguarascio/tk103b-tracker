@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   eventColor,
   fmtAge,
+  fmtSeen,
   gpsDate,
   isLiveToastType,
   liveUpdateFreshness,
@@ -32,6 +33,50 @@ describe('fmtAge', () => {
 
   it('handles missing value', () => {
     expect(fmtAge(null, now)).toBe('—');
+  });
+});
+
+describe('fmtSeen', () => {
+  const now = new Date(2026, 11, 9, 9, 25, 0).getTime();
+
+  it('says today with the clock and how long ago', () => {
+    const iso = new Date(2026, 11, 9, 9, 10, 0).toISOString();
+    expect(fmtSeen(iso, now, 0)).toBe('today at 09:10 · 15m ago');
+  });
+
+  it('says yesterday at the clock time', () => {
+    const iso = new Date(2026, 11, 8, 10, 1, 0).toISOString();
+    expect(fmtSeen(iso, now, 0)).toBe('yesterday at 10:01 · 23h 24m ago');
+  });
+
+  it('names the weekday inside the last week', () => {
+    const iso = new Date(2026, 11, 7, 7, 40, 0).toISOString();
+    expect(fmtSeen(iso, now, 0)).toBe('Monday at 07:40 · 2d ago');
+  });
+
+  it('uses the date after a week', () => {
+    const iso = new Date(2026, 11, 2, 9, 14, 0).toISOString();
+    expect(fmtSeen(iso, now, 0)).toBe('2 Dec at 09:14 · 7d ago');
+  });
+
+  it('adds the year when it is not this year', () => {
+    const iso = new Date(2025, 9, 5, 9, 55, 0).toISOString();
+    expect(fmtSeen(iso, now, 0)).toBe('5 Oct 2025 at 09:55 · 1y ago');
+  });
+
+  it('says just now under a minute', () => {
+    const iso = new Date(2026, 11, 9, 9, 24, 40).toISOString();
+    expect(fmtSeen(iso, now, 0)).toBe('today at 09:24 · just now');
+  });
+
+  it('applies the tracker clock offset', () => {
+    const real = new Date(2026, 11, 9, 9, 10, 0).getTime();
+    const stored = new Date(real + 2 * 60 * 60 * 1000).toISOString();
+    expect(fmtSeen(stored, now)).toBe('today at 09:10 · 15m ago');
+  });
+
+  it('handles a missing time', () => {
+    expect(fmtSeen(null, now)).toBe('—');
   });
 });
 
