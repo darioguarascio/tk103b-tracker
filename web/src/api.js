@@ -139,6 +139,18 @@ function whenPhrase(at, now) {
   return `${stamped} at ${time}`;
 }
 
+export function sortTrackersByLastSeen(trackers) {
+  const seen = (tracker) => {
+    const at = gpsDate(tracker?.last_seen, tracker?.kind === 'itag' ? 0 : TRACKER_CLOCK_AHEAD_MS);
+    return at ? at.getTime() : Number.NEGATIVE_INFINITY;
+  };
+  return [...(trackers || [])].sort((a, b) => {
+    const delta = seen(b) - seen(a);
+    if (delta) return delta;
+    return String(a?.label || '').localeCompare(String(b?.label || ''));
+  });
+}
+
 export function fmtSeen(iso, nowMs = Date.now(), aheadMs = TRACKER_CLOCK_AHEAD_MS) {
   const at = gpsDate(iso, aheadMs);
   if (!at) return '—';

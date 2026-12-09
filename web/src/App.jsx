@@ -4,6 +4,7 @@ import {
   TRACKER_CLOCK_AHEAD_MS,
   fetchJson,
   fmtSeen,
+  sortTrackersByLastSeen,
   fmtDuration,
   fmtKm,
   fmtTime,
@@ -380,7 +381,7 @@ export default function App() {
   useEffect(() => {
     let stop = false;
     const load = () => fetchJson('/api/trackers').then((rows) => {
-      if (!stop) setTrackers(rows);
+      if (!stop) setTrackers(sortTrackersByLastSeen(rows));
     }).catch(console.error);
     load();
     const id = setInterval(load, 15000);

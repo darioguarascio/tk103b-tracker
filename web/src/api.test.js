@@ -3,6 +3,7 @@ import {
   eventColor,
   fmtAge,
   fmtSeen,
+  sortTrackersByLastSeen,
   gpsDate,
   isLiveToastType,
   liveUpdateFreshness,
@@ -77,6 +78,18 @@ describe('fmtSeen', () => {
 
   it('handles a missing time', () => {
     expect(fmtSeen(null, now)).toBe('—');
+  });
+});
+
+describe('sortTrackersByLastSeen', () => {
+  it('puts the newest real sighting first and a missing one last', () => {
+    const rows = sortTrackersByLastSeen([
+      { label: 'Old', kind: 'itag', last_seen: '2026-12-08T10:01:00Z' },
+      { label: 'None', kind: 'itag', last_seen: null },
+      { label: 'Car', kind: 'gps', last_seen: '2026-12-09T11:20:00Z' },
+      { label: 'Tag', kind: 'itag', last_seen: '2026-12-09T09:30:00Z' },
+    ]);
+    expect(rows.map((row) => row.label)).toEqual(['Tag', 'Car', 'Old', 'None']);
   });
 });
 
