@@ -154,6 +154,7 @@ function simplifyPath(points, minKm = PATH_STEP_KM, maxPoints = 48) {
 }
 
 function publicPoint(point) {
+  const battery = Number(point.battery);
   return {
     id: point.id,
     lat: point.lat,
@@ -162,6 +163,7 @@ function publicPoint(point) {
     speed: point.speed == null ? 0 : Number(point.speed),
     angle: point.angle == null ? 0 : Number(point.angle),
     type: point.type || 'tracker',
+    ...(Number.isFinite(battery) ? { battery } : {}),
   };
 }
 

@@ -101,6 +101,8 @@ test('a ride of saved fixes becomes a trip and new polls continue after the last
     const data = await niu.sessions('niu:ABC', '2026-12-09T00:00:00.000Z', '2026-12-09T23:59:00.000Z');
     assert.equal(data.sessions.length, 1);
     assert.ok(data.sessions[0].distance_km > 0);
+    assert.equal(data.sessions[0].points[0].battery, 80);
+    assert.equal(data.sessions[0].points[data.sessions[0].points.length - 1].battery, 70);
     assert.equal(data.latest.battery, 70);
     const boot = await niu.poll('niu:ABC', 0);
     assert.equal(boot.rows.length, 0);

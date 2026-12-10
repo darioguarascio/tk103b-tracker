@@ -163,6 +163,7 @@ function simplifyPath(points, minKm = PATH_STEP_KM, maxPoints = 48) {
 }
 
 function publicPoint(point) {
+  const battery = Number(point.battery);
   return {
     id: point.id,
     lat: point.lat,
@@ -171,7 +172,24 @@ function publicPoint(point) {
     speed: point.speed == null ? 0 : Number(point.speed),
     angle: point.angle == null ? 0 : Number(point.angle),
     type: point.type || 'tracker',
+    ...(Number.isFinite(battery) ? { battery } : {}),
   };
+}
+
+export function batteryTripText(session) {
+  if (!session || session.kind === 'park') return '';
+  const samples = (session.points || []).filter((point) => Number.isFinite(Number(point.battery)));
+  if (samples.length < 2) return '';
+  const used = Number(samples[0].battery) - Number(samples[samples.length - 1].battery);
+  if (!(used >= 0.1)) return '';
+  const pct = (value) => {
+    const rounded = Math.round(value * 10) / 10;
+    return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+  };
+  const text = `${pct(used)}% used`;
+  const km = Number(session.distance_km);
+  if (!(km >= 0.1)) return text;
+  return `${text} · ${pct(used / km)}%/km`;
 }
 
 export const TRIP_COLORS = [

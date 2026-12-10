@@ -24,6 +24,7 @@ import {
   DATE_WINDOWS,
   advancePlaybackFrame,
   ITAG_SAME_PLACE_KM,
+  batteryTripText,
   extendSessions,
   tripColor,
   presetWindow,
@@ -409,7 +410,7 @@ function TripList({
                   ? ['Parked', session.duration_s >= 60 ? fmtDuration(session.duration_s) : '', fmtPolls(session.point_count ?? session.points?.length)]
                   : (session.kind === 'park'
                     ? ['Parked', fmtDuration(session.duration_s), fmtPoints(session.point_count ?? session.points?.length)]
-                    : [fmtKm(session.distance_km), fmtDuration(session.duration_s), kind === 'itag' ? fmtPolls(session.point_count ?? session.points?.length) : fmtPoints(session.point_count ?? session.points?.length)]
+                    : [fmtKm(session.distance_km), fmtDuration(session.duration_s), kind === 'itag' ? fmtPolls(session.point_count ?? session.points?.length) : fmtPoints(session.point_count ?? session.points?.length), batteryTripText(session)]
                   )
                 ).filter(Boolean).join(' · ')}
               </span>
@@ -908,8 +909,8 @@ export default function App() {
     ? (selected.kind === 'park'
       ? `Parked ${fmtDuration(selected.duration_s)}`
       : (nowPlace.moving
-        ? `This trip ${fmtKm(selected.distance_km)}`
-        : `Last trip ${fmtKm(selected.distance_km)} · ${fmtDuration(selected.duration_s)}`))
+        ? `This trip ${[fmtKm(selected.distance_km), batteryTripText(selected)].filter(Boolean).join(' · ')}`
+        : `Last trip ${[fmtKm(selected.distance_km), fmtDuration(selected.duration_s), batteryTripText(selected)].filter(Boolean).join(' · ')}`))
     : '';
 
   return (

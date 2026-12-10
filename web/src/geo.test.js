@@ -4,6 +4,7 @@ import {
   isStationaryMove,
   advancePlaybackFrame,
   bearingDeg,
+  batteryTripText,
   buildSessions,
   extendSessions,
   segmentTrack,
@@ -200,6 +201,23 @@ describe('tripColor', () => {
   it('keeps the same color as a trip grows and differs for the next trip', () => {
     expect(tripColor({ id: '10-20' })).toBe(tripColor({ id: '10-40' }));
     expect(tripColor({ id: '10-20' })).not.toBe(tripColor({ id: '11-20' }));
+  });
+});
+
+describe('batteryTripText', () => {
+  it('reports the drop and the percent per kilometre', () => {
+    expect(batteryTripText({
+      distance_km: 5.5,
+      points: [{ battery: 80 }, { battery: 76 }, { battery: 70 }],
+    })).toBe('10% used · 1.8%/km');
+  });
+
+  it('stays quiet when the pack did not drop', () => {
+    expect(batteryTripText({
+      distance_km: 2,
+      points: [{ battery: 40 }, { battery: 41 }],
+    })).toBe('');
+    expect(batteryTripText({ kind: 'park', distance_km: 0, points: [{ battery: 80 }, { battery: 70 }] })).toBe('');
   });
 });
 

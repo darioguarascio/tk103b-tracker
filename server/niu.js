@@ -186,6 +186,35 @@ function rideSession(ride) {
   };
 }
 
+function nearBattery(points, ms) {
+  let best = null;
+  let bestDt = 3 * 60 * 1000;
+  for (const point of points || []) {
+    const battery = Number(point.battery);
+    if (!Number.isFinite(battery)) continue;
+    const dt = Math.abs(point.id - ms);
+    if (dt <= bestDt) {
+      bestDt = dt;
+      best = battery;
+    }
+  }
+  return best;
+}
+
+function stampRideBattery(session, points) {
+  const start = nearBattery(points, Date.parse(session.start));
+  const end = nearBattery(points, Date.parse(session.end));
+  if (start == null && end == null) return session;
+  const [first, last] = session.points;
+  return {
+    ...session,
+    points: [
+      start == null ? first : { ...first, battery: start },
+      end == null ? last : { ...last, battery: end },
+    ],
+  };
+}
+
 function overlapsRide(points, ride) {
   const start = Date.parse(ride?.start);
   const end = Date.parse(ride?.end);
@@ -209,6 +238,7 @@ async function sessions(trackerId, from, to) {
     .filter((ride) => !overlapsRide(points, ride))
     .map(rideSession)
     .filter(Boolean)
+    .map((session) => stampRideBattery(session, points))
     .filter((session) => {
       const start = Date.parse(session.start);
       const end = Date.parse(session.end);
