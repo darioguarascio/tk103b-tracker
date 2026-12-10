@@ -167,13 +167,27 @@ function publicPoint(point) {
   };
 }
 
-function sessionFromPoints(points, { allowShort = false, pointCount, countEnd, stepKm = PATH_STEP_KM } = {}) {
+function batterySamples(points) {
+  const out = [];
+  for (const point of points || []) {
+    const battery = Number(point.battery);
+    if (!Number.isFinite(battery)) continue;
+    const gps_time = point.gps_time ? toIso(point.gps_time) : null;
+    const prev = out[out.length - 1];
+    if (prev && gps_time && prev.gps_time === gps_time && prev.battery === battery) continue;
+    out.push(gps_time ? { gps_time, battery } : { battery });
+  }
+  return out;
+}
+
+function sessionFromPoints(points, { allowShort = false, pointCount, countEnd, stepKm = PATH_STEP_KM, batteries } = {}) {
   const clean = points.map(normalizePoint).filter(Boolean);
   if (!clean.length) return null;
   if (!allowShort && (clean.length < 2 || tripSpanKm(clean) < MIN_TRIP_KM)) return null;
   const start = clean[0];
   const end = clean[clean.length - 1];
   const count = Number(pointCount);
+  const series = batterySamples(Array.isArray(batteries) ? batteries : clean);
   return {
     id: `${start.id}-${end.id}`,
     start: toIso(start.gps_time),
@@ -183,6 +197,7 @@ function sessionFromPoints(points, { allowShort = false, pointCount, countEnd, s
     duration_s: Math.max(0, Math.round((timeMs(end) - timeMs(start)) / 1000)),
     point_count: Number.isFinite(count) && count > 0 ? count : clean.length,
     count_end: countEnd || toIso(end.gps_time),
+    ...(series.length ? { batteries: series } : {}),
     points: simplifyPath(clean, stepKm).map(publicPoint),
   };
 }
@@ -195,6 +210,7 @@ function buildSessions(points, { gapMs = SESSION_GAP_MS, allowShort = false, ste
 
   const sessions = [];
   let batch = [];
+  let readings = [];
   let anchor = null;
   let tail = null;
   let collected = 0;
@@ -235,10 +251,17 @@ function buildSessions(points, { gapMs = SESSION_GAP_MS, allowShort = false, ste
     if (keepEnd && tail && batch.length && batch[batch.length - 1] !== tail) {
       if (haversineKm(batch[batch.length - 1], tail) >= 0.02) batch.push(tail);
     }
-    const session = sessionFromPoints(batch, { allowShort, pointCount: collected, countEnd: lastAt, stepKm });
+    const session = sessionFromPoints(batch, {
+      allowShort,
+      pointCount: collected,
+      countEnd: lastAt,
+      stepKm,
+      batteries: readings,
+    });
     if (session) sessions.push(session);
     else pushPark();
     batch = [];
+    readings = [];
     anchor = null;
     tail = null;
     collected = 0;
@@ -249,6 +272,7 @@ function buildSessions(points, { gapMs = SESSION_GAP_MS, allowShort = false, ste
     if (!anchor) {
       anchor = point;
       batch = [point];
+      readings = [point];
       collected = 1;
       lastAt = toIso(point.gps_time);
       continue;
@@ -268,6 +292,7 @@ function buildSessions(points, { gapMs = SESSION_GAP_MS, allowShort = false, ste
       flush();
       anchor = point;
       batch = [point];
+      readings = [point];
       collected = 1;
       lastAt = toIso(point.gps_time);
       continue;
@@ -275,6 +300,7 @@ function buildSessions(points, { gapMs = SESSION_GAP_MS, allowShort = false, ste
 
     collected += 1;
     lastAt = toIso(point.gps_time);
+    readings.push(point);
     tail = point;
     const last = batch[batch.length - 1];
     if (!last || haversineKm(last, point) >= stepKm) batch.push(point);

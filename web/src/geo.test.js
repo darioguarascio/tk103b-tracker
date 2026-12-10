@@ -4,6 +4,7 @@ import {
   isStationaryMove,
   advancePlaybackFrame,
   bearingDeg,
+  batterySeries,
   batteryTripText,
   buildSessions,
   extendSessions,
@@ -152,6 +153,23 @@ describe('extendSessions', () => {
     expect(next[0].point_count).toBe(sessions[0].point_count + 1);
   });
 
+  it('keeps the battery percent of a live fix that is too close to draw', () => {
+    const sessions = buildSessions([
+      { ...move(1, '2026-01-01T10:00:00Z', 45, 9, 30), battery: 80 },
+      { ...move(2, '2026-01-01T10:03:00Z', 45.004, 9, 30), battery: 76 },
+    ]);
+    const next = extendSessions(
+      sessions,
+      { ...move(3, '2026-01-01T10:04:00Z', 45.0041, 9, 5), battery: 74 },
+      Date.parse('2026-01-01T10:04:30Z'),
+      undefined,
+      undefined,
+      0.05,
+    );
+    expect(next[0].points.some((point) => point.battery === 74)).toBe(false);
+    expect(next[0].batteries.map((sample) => sample.battery)).toEqual([80, 76, 74]);
+  });
+
   it('extends a parking stop when the car is still there', () => {
     const sessions = buildSessions([
       move(1, '2026-01-01T08:00:00Z', 45, 9, 0),
@@ -210,6 +228,24 @@ describe('batteryTripText', () => {
       distance_km: 5.5,
       points: [{ battery: 80 }, { battery: 76 }, { battery: 70 }],
     })).toBe('10% used · 1.8%/km');
+  });
+
+  it('uses the stored samples when the drawn path dropped one', () => {
+    expect(batteryTripText({
+      distance_km: 5.5,
+      batteries: [
+        { gps_time: '2026-12-09T12:00:00.000Z', battery: 80 },
+        { gps_time: '2026-12-09T12:06:00.000Z', battery: 74 },
+        { gps_time: '2026-12-09T12:10:00.000Z', battery: 70 },
+      ],
+      points: [{ battery: 80 }, { battery: 70 }],
+    })).toBe('10% used · 1.8%/km');
+    expect(batterySeries({
+      batteries: [
+        { gps_time: '2026-12-09T12:00:00.000Z', battery: 80 },
+        { gps_time: '2026-12-09T12:06:00.000Z', battery: 74 },
+      ],
+    }).map((sample) => sample.battery)).toEqual([80, 74]);
   });
 
   it('stays quiet when the pack did not drop', () => {

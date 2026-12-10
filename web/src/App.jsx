@@ -24,6 +24,7 @@ import {
   DATE_WINDOWS,
   advancePlaybackFrame,
   ITAG_SAME_PLACE_KM,
+  batterySeries,
   batteryTripText,
   extendSessions,
   tripColor,
@@ -311,6 +312,49 @@ function FleetList({ trackers, nowMs, onOpen, copyCode }) {
   );
 }
 
+function BatteryChart({ samples }) {
+  const width = 280;
+  const height = 52;
+  const padX = 1;
+  const padY = 4;
+  const times = samples.map((sample) => Date.parse(sample.gps_time));
+  const start = times[0];
+  const span = times[times.length - 1] - start;
+  const values = samples.map((sample) => Number(sample.battery));
+  let min = Math.min(...values);
+  let max = Math.max(...values);
+  if (!(max - min >= 1)) {
+    min -= 1;
+    max += 1;
+  }
+  const x = (index) => {
+    const time = times[index];
+    const frac = span > 0 && Number.isFinite(time)
+      ? (time - start) / span
+      : index / (samples.length - 1);
+    return padX + frac * (width - padX * 2);
+  };
+  const y = (value) => padY + (1 - (value - min) / (max - min)) * (height - padY * 2);
+  const path = samples.map((sample, index) => (
+    `${index ? 'L' : 'M'}${x(index).toFixed(1)} ${y(Number(sample.battery)).toFixed(1)}`
+  )).join(' ');
+  const label = (value) => {
+    const rounded = Math.round(value * 10) / 10;
+    return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+  };
+  return (
+    <div className="battery-chart">
+      <div className="battery-chart-scale">
+        <span>{label(max)}%</span>
+        <span>{label(min)}%</span>
+      </div>
+      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Battery ${label(values[0])}% to ${label(values[values.length - 1])}%`}>
+        <path d={path} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+      </svg>
+    </div>
+  );
+}
+
 function TripList({
   sessions,
   selectedId,
@@ -393,6 +437,7 @@ function TripList({
         {listed.map((session) => {
           const when = sessionWhen(session, clockAhead);
           const color = tripColor(session);
+          const charge = selectedId === session.id ? batterySeries(session) : [];
           return (
             <button
               key={session.id}
@@ -414,6 +459,7 @@ function TripList({
                   )
                 ).filter(Boolean).join(' · ')}
               </span>
+              {charge.length >= 2 && <BatteryChart samples={charge} />}
             </button>
           );
         })}
@@ -905,6 +951,7 @@ export default function App() {
   const directionsUrl = !overview && trackerKind !== 'itag' && latestFix
     ? mapsDirectionsUrl(latestFix.lat, latestFix.lng)
     : mapsDirectionsUrl(gpsTracker?.lat, gpsTracker?.lng);
+  const charge = selected ? batterySeries(selected) : [];
   const liveExtra = selected
     ? (selected.kind === 'park'
       ? `Parked ${fmtDuration(selected.duration_s)}`
@@ -1071,6 +1118,7 @@ export default function App() {
                   {niuFacts(selectedTracker) && ` · ${niuFacts(selectedTracker)}`}
                   {liveExtra && ` · ${liveExtra}`}
                 </p>
+                {trackerKind === 'niu' && charge.length >= 2 && <BatteryChart samples={charge} />}
                 {directionsUrl && (
                   <a className="directions-link" href={directionsUrl} target="_blank" rel="noreferrer">
                     {trackerKind === 'itag' ? 'Directions to the car' : 'Directions'}

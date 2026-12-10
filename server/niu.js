@@ -202,16 +202,30 @@ function nearBattery(points, ms) {
 }
 
 function stampRideBattery(session, points) {
-  const start = nearBattery(points, Date.parse(session.start));
-  const end = nearBattery(points, Date.parse(session.end));
-  if (start == null && end == null) return session;
+  const startMs = Date.parse(session.start);
+  const endMs = Date.parse(session.end);
+  const start = nearBattery(points, startMs);
+  const end = nearBattery(points, endMs);
   const [first, last] = session.points;
+  const stamped = [
+    start == null ? first : { ...first, battery: start },
+    end == null ? last : { ...last, battery: end },
+  ];
+  const inside = [];
+  for (const point of points || []) {
+    const battery = Number(point.battery);
+    if (!Number.isFinite(battery) || point.id < startMs || point.id > endMs) continue;
+    inside.push({ gps_time: point.gps_time, battery });
+  }
+  const series = inside.length >= 2
+    ? inside
+    : stamped
+      .filter((point) => Number.isFinite(Number(point.battery)))
+      .map((point) => ({ gps_time: point.gps_time, battery: Number(point.battery) }));
   return {
     ...session,
-    points: [
-      start == null ? first : { ...first, battery: start },
-      end == null ? last : { ...last, battery: end },
-    ],
+    points: stamped,
+    ...(series.length ? { batteries: series } : {}),
   };
 }
 

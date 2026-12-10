@@ -94,6 +94,7 @@ test('a ride of saved fixes becomes a trip and new polls continue after the last
         entries: [
           { gpsTime: '2026-12-09T12:00:00.000Z', lat: 39.32, lng: 16.24, battery: 80, speed: 20 },
           { gpsTime: '2026-12-09T12:05:00.000Z', lat: 39.325, lng: 16.25, battery: 76, speed: 24 },
+          { gpsTime: '2026-12-09T12:06:00.000Z', lat: 39.32505, lng: 16.25, battery: 74, speed: 10 },
         ],
       },
     },
@@ -103,10 +104,12 @@ test('a ride of saved fixes becomes a trip and new polls continue after the last
     assert.ok(data.sessions[0].distance_km > 0);
     assert.equal(data.sessions[0].points[0].battery, 80);
     assert.equal(data.sessions[0].points[data.sessions[0].points.length - 1].battery, 70);
+    assert.deepEqual(data.sessions[0].batteries.map((sample) => sample.battery), [80, 76, 74, 70]);
+    assert.ok(data.sessions[0].points.every((point) => point.battery !== 74));
     assert.equal(data.latest.battery, 70);
     const boot = await niu.poll('niu:ABC', 0);
     assert.equal(boot.rows.length, 0);
-    const page = await niu.poll('niu:ABC', Date.parse('2026-12-09T12:05:00.000Z'));
+    const page = await niu.poll('niu:ABC', Date.parse('2026-12-09T12:06:00.000Z'));
     assert.equal(page.rows.length, 1);
     assert.equal(page.rows[0].battery, 70);
   });
