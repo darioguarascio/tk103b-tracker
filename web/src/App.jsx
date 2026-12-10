@@ -27,6 +27,8 @@ import {
   batterySeries,
   batteryTripText,
   extendSessions,
+  panBatteryWindow,
+  zoomBatteryWindow,
   tripColor,
   presetWindow,
 } from './geo';
@@ -312,45 +314,232 @@ function FleetList({ trackers, nowMs, onOpen, copyCode }) {
   );
 }
 
-function BatteryChart({ samples }) {
+function chartPct(value) {
+  const rounded = Math.round(Number(value) * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
+function chartWhen(iso, clockAhead) {
+  const date = gpsDate(iso, clockAhead);
+  if (!date) return '';
+  return date.toLocaleString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function BatteryChart({ samples, clockAhead = 0 }) {
   const width = 280;
-  const height = 52;
-  const padX = 1;
-  const padY = 4;
+  const height = 72;
+  const padX = 8;
+  const padY = 8;
+  const plotRef = useRef(null);
+  const viewRef = useRef({ lo: 0, hi: 1 });
+  const [view, setView] = useState(viewRef.current);
+  const [hover, setHover] = useState(null);
+  const pointers = useRef(new Map());
+  const gesture = useRef(null);
   const times = samples.map((sample) => Date.parse(sample.gps_time));
+  const values = samples.map((sample) => Number(sample.battery));
   const start = times[0];
   const span = times[times.length - 1] - start;
-  const values = samples.map((sample) => Number(sample.battery));
-  let min = Math.min(...values);
-  let max = Math.max(...values);
+  const timed = span > 0 && times.every(Number.isFinite);
+  const seriesKey = `${samples[0]?.gps_time ?? ''}|${samples.length}|${samples.at(-1)?.gps_time ?? ''}|${samples.at(-1)?.battery ?? ''}`;
+
+  const applyView = (next) => {
+    viewRef.current = next;
+    setView(next);
+  };
+
+  useEffect(() => {
+    applyView({ lo: 0, hi: 1 });
+    setHover(null);
+  }, [seriesKey]);
+
+  const fracOf = (index) => (
+    timed ? (times[index] - start) / span : index / (samples.length - 1 || 1)
+  );
+  const viewStart = timed ? start + view.lo * span : view.lo;
+  const viewEnd = timed ? start + view.hi * span : view.hi;
+  const inside = values.filter((_, index) => {
+    const frac = fracOf(index);
+    return frac >= view.lo - 1e-9 && frac <= view.hi + 1e-9;
+  });
+  const basis = inside.length ? inside : values;
+  let min = Math.min(...basis);
+  let max = Math.max(...basis);
   if (!(max - min >= 1)) {
     min -= 1;
     max += 1;
   }
   const x = (index) => {
-    const time = times[index];
-    const frac = span > 0 && Number.isFinite(time)
-      ? (time - start) / span
-      : index / (samples.length - 1);
+    const frac = timed
+      ? (times[index] - viewStart) / ((viewEnd - viewStart) || 1)
+      : (fracOf(index) - view.lo) / ((view.hi - view.lo) || 1);
     return padX + frac * (width - padX * 2);
   };
   const y = (value) => padY + (1 - (value - min) / (max - min)) * (height - padY * 2);
-  const path = samples.map((sample, index) => (
-    `${index ? 'L' : 'M'}${x(index).toFixed(1)} ${y(Number(sample.battery)).toFixed(1)}`
-  )).join(' ');
-  const label = (value) => {
-    const rounded = Math.round(value * 10) / 10;
-    return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+  let from = 0;
+  let to = samples.length - 1;
+  if (timed) {
+    for (let index = 0; index < times.length; index += 1) {
+      if (times[index] >= viewStart) {
+        from = Math.max(0, index - 1);
+        break;
+      }
+    }
+    for (let index = times.length - 1; index >= 0; index -= 1) {
+      if (times[index] <= viewEnd) {
+        to = Math.min(times.length - 1, index + 1);
+        break;
+      }
+    }
+  }
+  const path = samples.slice(from, to + 1).map((sample, offset) => {
+    const index = from + offset;
+    return `${offset ? 'L' : 'M'}${x(index).toFixed(1)} ${y(Number(sample.battery)).toFixed(1)}`;
+  }).join(' ');
+  const zoomed = view.lo > 0.001 || view.hi < 0.999;
+  const hoverSample = hover == null ? null : samples[hover];
+  const hoverLeft = hover == null ? 0 : Math.min(92, Math.max(8, ((x(hover) - padX) / (width - padX * 2)) * 100));
+  const hoverTop = hoverSample == null ? 0 : (y(Number(hoverSample.battery)) / height) * 100;
+
+  const pointerFrac = (clientX) => {
+    const rect = plotRef.current?.getBoundingClientRect();
+    if (!rect?.width) return 0.5;
+    return Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
   };
+  const indexAt = (clientX) => {
+    const current = viewRef.current;
+    const place = current.lo + pointerFrac(clientX) * (current.hi - current.lo);
+    let best = 0;
+    let bestDist = Infinity;
+    for (let index = 0; index < samples.length; index += 1) {
+      const dist = Math.abs(fracOf(index) - place);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = index;
+      }
+    }
+    return best;
+  };
+
+  useEffect(() => {
+    const node = plotRef.current;
+    if (!node) return undefined;
+    const onWheel = (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const factor = event.deltaY > 0 ? 1.2 : 1 / 1.2;
+      applyView(zoomBatteryWindow(viewRef.current, pointerFrac(event.clientX), factor));
+    };
+    node.addEventListener('wheel', onWheel, { passive: false });
+    return () => node.removeEventListener('wheel', onWheel);
+  }, [seriesKey]);
+
+  const stop = (event) => {
+    event.stopPropagation();
+  };
+  const onPointerDown = (event) => {
+    stop(event);
+    plotRef.current?.setPointerCapture(event.pointerId);
+    pointers.current.set(event.pointerId, event.clientX);
+    const xs = [...pointers.current.values()];
+    if (xs.length >= 2) {
+      gesture.current = {
+        type: 'pinch',
+        dist: Math.max(1, Math.abs(xs[0] - xs[1])),
+        anchor: pointerFrac((xs[0] + xs[1]) / 2),
+        view: viewRef.current,
+      };
+      return;
+    }
+    gesture.current = { type: 'drag', x: event.clientX, moved: false, view: viewRef.current };
+  };
+  const onPointerMove = (event) => {
+    if (pointers.current.has(event.pointerId)) pointers.current.set(event.pointerId, event.clientX);
+    const active = gesture.current;
+    if (active?.type === 'pinch') {
+      const xs = [...pointers.current.values()];
+      const dist = Math.max(1, Math.abs(xs[0] - xs[1]));
+      applyView(zoomBatteryWindow(active.view, active.anchor, active.dist / dist));
+      return;
+    }
+    if (active?.type === 'drag') {
+      const dx = event.clientX - active.x;
+      if (Math.abs(dx) > 4) active.moved = true;
+      if (active.moved) {
+        const plotWidth = plotRef.current?.getBoundingClientRect().width || 1;
+        const viewSpan = active.view.hi - active.view.lo;
+        applyView(panBatteryWindow(active.view, (-dx / plotWidth) * viewSpan));
+        return;
+      }
+    }
+    setHover(indexAt(event.clientX));
+  };
+  const onPointerUp = (event) => {
+    pointers.current.delete(event.pointerId);
+    if (pointers.current.size === 0) {
+      gesture.current = null;
+      setHover(indexAt(event.clientX));
+      return;
+    }
+    if (gesture.current?.type === 'pinch') {
+      const [x] = pointers.current.values();
+      gesture.current = { type: 'drag', x, moved: true, view: viewRef.current };
+    }
+  };
+  const onPointerLeave = () => {
+    if (pointers.current.size === 0) setHover(null);
+  };
+
   return (
-    <div className="battery-chart">
+    <div className="battery-chart" onClick={stop} onDoubleClick={stop}>
       <div className="battery-chart-scale">
-        <span>{label(max)}%</span>
-        <span>{label(min)}%</span>
+        <span>{chartPct(max)}%</span>
+        <span>{chartPct(min)}%</span>
       </div>
-      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Battery ${label(values[0])}% to ${label(values[values.length - 1])}%`}>
-        <path d={path} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-      </svg>
+      <div className="battery-chart-plot">
+        <svg
+          ref={plotRef}
+          viewBox={`0 0 ${width} ${height}`}
+          role="img"
+          aria-label={hoverSample
+            ? `Battery ${chartPct(hoverSample.battery)}%${hoverSample.gps_time ? ` at ${chartWhen(hoverSample.gps_time, clockAhead)}` : ''}`
+            : `Battery ${chartPct(values[0])}% to ${chartPct(values[values.length - 1])}%`}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+          onPointerLeave={onPointerLeave}
+          onDoubleClick={(event) => {
+            stop(event);
+            applyView({ lo: 0, hi: 1 });
+          }}
+        >
+          <path d={path} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+          {hoverSample && (
+            <circle
+              cx={x(hover).toFixed(1)}
+              cy={y(Number(hoverSample.battery)).toFixed(1)}
+              r="4"
+              fill="currentColor"
+            />
+          )}
+        </svg>
+        {hoverSample && (
+          <div className={`battery-chart-tip ${hoverTop < 38 ? 'below' : ''}`} style={{ left: `${hoverLeft}%`, top: `${hoverTop}%` }}>
+            {chartPct(hoverSample.battery)}%{hoverSample.gps_time ? ` · ${chartWhen(hoverSample.gps_time, clockAhead)}` : ''}
+          </div>
+        )}
+        {zoomed && (
+          <button type="button" className="battery-chart-reset" onClick={(event) => { stop(event); applyView({ lo: 0, hi: 1 }); }}>
+            All
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -439,28 +628,32 @@ function TripList({
           const color = tripColor(session);
           const charge = selectedId === session.id ? batterySeries(session) : [];
           return (
-            <button
+            <div
               key={session.id}
-              type="button"
-              className={`session-item ${session.kind === 'park' ? 'park' : ''} ${selectedId === session.id ? 'selected' : ''}`}
-              onClick={() => onSelect(session.id)}
+              className={`session-block ${session.kind === 'park' ? 'park' : ''} ${selectedId === session.id ? 'selected' : ''}`}
               style={{ borderRightColor: color }}
             >
-              <span className="session-day">
-                {when.day}
-              </span>
-              <span className="session-span">{when.span}</span>
-              <span className="session-stats">
-                {(kind === 'itag' && session.kind === 'park'
-                  ? ['Parked', session.duration_s >= 60 ? fmtDuration(session.duration_s) : '', fmtPolls(session.point_count ?? session.points?.length)]
-                  : (session.kind === 'park'
-                    ? ['Parked', fmtDuration(session.duration_s), fmtPoints(session.point_count ?? session.points?.length)]
-                    : [fmtKm(session.distance_km), fmtDuration(session.duration_s), kind === 'itag' ? fmtPolls(session.point_count ?? session.points?.length) : fmtPoints(session.point_count ?? session.points?.length), batteryTripText(session)]
-                  )
-                ).filter(Boolean).join(' · ')}
-              </span>
-              {charge.length >= 2 && <BatteryChart samples={charge} />}
-            </button>
+              <button
+                type="button"
+                className="session-item"
+                onClick={() => onSelect(session.id)}
+              >
+                <span className="session-day">
+                  {when.day}
+                </span>
+                <span className="session-span">{when.span}</span>
+                <span className="session-stats">
+                  {(kind === 'itag' && session.kind === 'park'
+                    ? ['Parked', session.duration_s >= 60 ? fmtDuration(session.duration_s) : '', fmtPolls(session.point_count ?? session.points?.length)]
+                    : (session.kind === 'park'
+                      ? ['Parked', fmtDuration(session.duration_s), fmtPoints(session.point_count ?? session.points?.length)]
+                      : [fmtKm(session.distance_km), fmtDuration(session.duration_s), kind === 'itag' ? fmtPolls(session.point_count ?? session.points?.length) : fmtPoints(session.point_count ?? session.points?.length), batteryTripText(session)]
+                    )
+                  ).filter(Boolean).join(' · ')}
+                </span>
+              </button>
+              {charge.length >= 2 && <BatteryChart samples={charge} clockAhead={clockAhead} />}
+            </div>
           );
         })}
         {listed.length === 0 && (
@@ -1118,7 +1311,7 @@ export default function App() {
                   {niuFacts(selectedTracker) && ` · ${niuFacts(selectedTracker)}`}
                   {liveExtra && ` · ${liveExtra}`}
                 </p>
-                {trackerKind === 'niu' && charge.length >= 2 && <BatteryChart samples={charge} />}
+                {trackerKind === 'niu' && charge.length >= 2 && <BatteryChart samples={charge} clockAhead={clockAhead} />}
                 {directionsUrl && (
                   <a className="directions-link" href={directionsUrl} target="_blank" rel="noreferrer">
                     {trackerKind === 'itag' ? 'Directions to the car' : 'Directions'}

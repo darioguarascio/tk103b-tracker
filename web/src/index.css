@@ -503,6 +503,12 @@ html, body, #root {
   border-bottom: none;
 }
 
+.session-block {
+  border-bottom: 1px solid var(--border);
+  border-right: 4px solid transparent;
+}
+.session-block.selected { background: rgba(29, 78, 216, 0.18); }
+
 .session-item {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -519,6 +525,11 @@ html, body, #root {
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+.session-block .session-item {
+  border-bottom: none;
+  border-right: none;
 }
 
 .session-item:hover { background: rgba(255, 255, 255, 0.03); }
@@ -584,18 +595,29 @@ html, body, #root {
 .session-stats { grid-column: 1 / -1; min-width: 0; font-size: 13px; }
 
 .battery-chart {
-  grid-column: 1 / -1;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 8px;
   align-items: stretch;
   margin-top: 8px;
   color: #eab308;
+  pointer-events: auto;
+}
+.session-block .battery-chart {
+  margin-top: 0;
+  padding: 0 16px 12px;
+}
+.battery-chart-plot {
+  position: relative;
+  min-width: 0;
 }
 .battery-chart svg {
   width: 100%;
-  height: 48px;
+  height: 72px;
   display: block;
+  touch-action: none;
+  cursor: crosshair;
+  overflow: hidden;
 }
 .battery-chart-scale {
   display: flex;
@@ -605,6 +627,37 @@ html, body, #root {
   line-height: 1;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
+}
+.battery-chart-tip {
+  position: absolute;
+  z-index: 2;
+  transform: translate(-50%, calc(-100% - 6px));
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+.battery-chart-tip.below { transform: translate(-50%, 8px); }
+.battery-chart-reset {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  padding: 3px 7px;
+  cursor: pointer;
 }
 .where-card .battery-chart { margin-top: 8px; }
 

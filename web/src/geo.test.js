@@ -6,6 +6,8 @@ import {
   bearingDeg,
   batterySeries,
   batteryTripText,
+  panBatteryWindow,
+  zoomBatteryWindow,
   buildSessions,
   extendSessions,
   segmentTrack,
@@ -219,6 +221,20 @@ describe('tripColor', () => {
   it('keeps the same color as a trip grows and differs for the next trip', () => {
     expect(tripColor({ id: '10-20' })).toBe(tripColor({ id: '10-40' }));
     expect(tripColor({ id: '10-20' })).not.toBe(tripColor({ id: '11-20' }));
+  });
+});
+
+describe('battery chart window', () => {
+  it('zooms around the pointer and pans inside the trip', () => {
+    expect(zoomBatteryWindow({ lo: 0, hi: 1 }, 0.5, 0.5)).toEqual({ lo: 0.25, hi: 0.75 });
+    expect(zoomBatteryWindow({ lo: 0, hi: 1 }, 0, 0.5)).toEqual({ lo: 0, hi: 0.5 });
+    expect(zoomBatteryWindow({ lo: 0.25, hi: 0.75 }, 0.5, 2)).toEqual({ lo: 0, hi: 1 });
+    const panned = panBatteryWindow({ lo: 0.2, hi: 0.4 }, 0.1);
+    expect(panned.lo).toBeCloseTo(0.3);
+    expect(panned.hi).toBeCloseTo(0.5);
+    const held = panBatteryWindow({ lo: 0.8, hi: 1 }, 0.1);
+    expect(held.lo).toBeCloseTo(0.8);
+    expect(held.hi).toBeCloseTo(1);
   });
 });
 

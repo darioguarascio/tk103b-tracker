@@ -189,6 +189,46 @@ function batterySamples(points) {
   return out;
 }
 
+export function zoomBatteryWindow(window, anchor, factor, minSpan = 0.04) {
+  const lo = Number(window?.lo) || 0;
+  const hi = Number.isFinite(Number(window?.hi)) ? Number(window.hi) : 1;
+  const span = Math.max(0, hi - lo);
+  const place = Math.min(1, Math.max(0, Number(anchor) || 0));
+  const next = Math.min(1, Math.max(minSpan, span * (Number(factor) > 0 ? Number(factor) : 1)));
+  const focus = lo + place * span;
+  let start = focus - place * next;
+  let end = start + next;
+  if (start < 0) {
+    end -= start;
+    start = 0;
+  }
+  if (end > 1) {
+    start -= end - 1;
+    end = 1;
+  }
+  if (start < 0) start = 0;
+  return { lo: start, hi: end };
+}
+
+export function panBatteryWindow(window, delta) {
+  const lo = Number(window?.lo) || 0;
+  const hi = Number.isFinite(Number(window?.hi)) ? Number(window.hi) : 1;
+  const span = Math.max(0, hi - lo);
+  const shift = Number(delta) || 0;
+  let start = lo + shift;
+  let end = start + span;
+  if (start < 0) {
+    end -= start;
+    start = 0;
+  }
+  if (end > 1) {
+    start -= end - 1;
+    end = 1;
+  }
+  if (start < 0) start = 0;
+  return { lo: start, hi: end };
+}
+
 export function batterySeries(session) {
   if (!session || session.kind === 'park') return [];
   const raw = Array.isArray(session.batteries) && session.batteries.length
