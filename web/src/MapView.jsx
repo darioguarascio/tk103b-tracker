@@ -7,6 +7,8 @@ import { trackDirections, tripColor } from './geo';
 const MARKER_SIZE = 24;
 const MARKER_SIZE_LIVE = 32;
 const REFERENCE_ZOOM = 13;
+const STREET_ZOOM = 16;
+const OSM_MAX_ZOOM = 19;
 
 function referenceZoom(zoom) {
   if (zoom < 11) return 12;
@@ -286,13 +288,13 @@ export default function MapView({
 
     const map = L.map(containerRef.current, {
       zoomControl: false,
-      maxZoom: REFERENCE_ZOOM,
+      maxZoom: OSM_MAX_ZOOM,
       minZoom: 3,
     }).setView([45.46, 9.19], 6);
     L.control.zoom({ position: 'topright' }).addTo(map);
     const base = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '&copy; OpenStreetMap',
-      maxZoom: REFERENCE_ZOOM,
+      maxZoom: OSM_MAX_ZOOM,
       minZoom: 3,
       updateWhenIdle: true,
       updateWhenZooming: false,
@@ -328,7 +330,7 @@ export default function MapView({
 
     let cancelled = false;
     fetchJson('/api/map').then((cfg) => {
-      if (cancelled || !cfg?.url || !(cfg.maxZoom > REFERENCE_ZOOM)) return;
+      if (cancelled || !cfg?.url || !(Number(cfg.maxZoom) > map.getMaxZoom())) return;
       map.setMaxZoom(cfg.maxZoom);
       map.removeLayer(base);
       L.tileLayer(cfg.url, {
@@ -441,7 +443,7 @@ export default function MapView({
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
       fittedTokenRef.current = fitRequest.token;
       suppressPanRef.current = true;
-      map.setView([lat, lng], Math.max(map.getZoom(), REFERENCE_ZOOM));
+      map.setView([lat, lng], Math.min(map.getMaxZoom(), Math.max(map.getZoom(), STREET_ZOOM)));
       map.once('moveend', () => { suppressPanRef.current = false; });
       setTimeout(() => map.invalidateSize(), 50);
       return;
@@ -465,13 +467,13 @@ export default function MapView({
     if (latlngs.length === 1) {
       fittedTokenRef.current = fitRequest.token;
       suppressPanRef.current = true;
-      map.setView(latlngs[0], REFERENCE_ZOOM);
+      map.setView(latlngs[0], Math.min(map.getMaxZoom(), STREET_ZOOM));
       map.once('moveend', () => { suppressPanRef.current = false; });
     } else {
       const bounds = L.latLngBounds(latlngs);
       if (!bounds.isValid()) return;
       fittedTokenRef.current = fitRequest.token;
-      map.fitBounds(bounds, { padding: [48, 48], maxZoom: REFERENCE_ZOOM });
+      map.fitBounds(bounds, { padding: [48, 48], maxZoom: map.getMaxZoom() });
     }
     setTimeout(() => map.invalidateSize(), 50);
   }, [fitRequest, sessions, activeSessionId, followPosition, lastKnown?.lat, lastKnown?.lng, places]);

@@ -2,9 +2,9 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { mapTiles } = require('../tiles');
 
-test('without a Carto key the map stays on OpenStreetMap at zoom 13', () => {
+test('without a Carto key the map stays on OpenStreetMap through street zoom', () => {
   const tiles = mapTiles('');
-  assert.equal(tiles.maxZoom, 13);
+  assert.equal(tiles.maxZoom, 19);
   assert.match(tiles.url, /tile\.openstreetmap\.org/);
 });
 

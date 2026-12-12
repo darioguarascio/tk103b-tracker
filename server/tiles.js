@@ -3,7 +3,7 @@ function mapTiles(key = process.env.CARTO_API_KEY) {
   if (!carto) {
     return {
       url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-      maxZoom: 13,
+      maxZoom: 19,
       attribution: '&copy; OpenStreetMap',
     };
   }
