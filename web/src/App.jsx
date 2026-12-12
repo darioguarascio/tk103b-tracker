@@ -1243,6 +1243,13 @@ export default function App() {
   }, [menuOpen, tripsOpen, alertsOpen]);
 
   const selectedWhen = selected ? sessionWhen(selected, clockAhead) : null;
+  const parkedFix = !liveFollow && !replaying && selected?.kind === 'park'
+    ? (selected.points?.[0] || null)
+    : null;
+  const markerFix = replaying
+    ? replayPoint
+    : ((focusPoint && selected?.kind === 'raw') ? focusPoint : (parkedFix || latestFix));
+  const markerLive = !replaying && !parkedFix && !(focusPoint && selected?.kind === 'raw');
   const listedTrips = [...sessions].reverse();
   const tripIndex = listedTrips.findIndex((s) => s.id === selectedSessionId);
   const rawList = rawPoints && selected?.kind === 'raw' ? (selected.points || []) : null;
@@ -1459,11 +1466,11 @@ export default function App() {
             fitRequest={fitRequest}
             lastKnown={overview || replaying ? null : latestFix}
             current={overview ? null : {
-              ...((!replaying && focusPoint && selected?.kind === 'raw') ? focusPoint : (replaying ? replayPoint : latestFix)),
+              ...markerFix,
               icon: selectedTracker?.icon || '',
               kind: trackerKind,
             }}
-            isLive={!overview && !replaying && !(focusPoint && selected?.kind === 'raw')}
+            isLive={!overview && markerLive}
             followEnabled={!overview && (liveFollow || playing)}
             places={places}
             onSelectPlace={openTracker}

@@ -222,7 +222,7 @@ function drawPlaces(layer, places, onSelect) {
   }
 }
 
-function drawSessions(layer, sessions, activeId, revealUntil, onSelect) {
+function drawSessions(layer, sessions, activeId, revealUntil, onSelect, current) {
   layer.clearLayers();
   const session = (sessions || []).find((s) => s.id === activeId);
   if (!session) return;
@@ -232,6 +232,9 @@ function drawSessions(layer, sessions, activeId, revealUntil, onSelect) {
   if (session.kind === 'park') {
     const parked = points[0];
     if (parked?.lat == null || parked?.lng == null) return;
+    const markerOnPark = current?.lat != null && current?.lng != null
+      && placeDistanceKm(parked, current) < 0.05;
+    if (markerOnPark) return;
     L.circleMarker([Number(parked.lat), Number(parked.lng)], {
       radius: 8,
       color: '#ffffff',
@@ -368,8 +371,9 @@ export default function MapView({
       activeSessionId,
       revealUntil,
       (id) => onSelectRef.current?.(id),
+      current,
     );
-  }, [sessions, activeSessionId, revealUntil, places]);
+  }, [sessions, activeSessionId, revealUntil, places, current?.lat, current?.lng]);
 
   useEffect(() => {
     const layer = placesLayerRef.current;
@@ -462,7 +466,7 @@ export default function MapView({
 
     const source = (sessions || []).filter((s) => s.id === activeSessionId);
     const latlngs = source.flatMap((s) => latlngsOf(s.points));
-    if (known.length) latlngs.push(known[0]);
+    if (!latlngs.length && known.length) latlngs.push(known[0]);
     if (latlngs.length === 0) return;
     if (latlngs.length === 1) {
       fittedTokenRef.current = fitRequest.token;
