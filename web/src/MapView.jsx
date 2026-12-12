@@ -435,6 +435,18 @@ export default function MapView({
       return;
     }
 
+    if (fitRequest.mode === 'point') {
+      const lat = Number(fitRequest.lat);
+      const lng = Number(fitRequest.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+      fittedTokenRef.current = fitRequest.token;
+      suppressPanRef.current = true;
+      map.setView([lat, lng], Math.max(map.getZoom(), REFERENCE_ZOOM));
+      map.once('moveend', () => { suppressPanRef.current = false; });
+      setTimeout(() => map.invalidateSize(), 50);
+      return;
+    }
+
     const known = latlngsOf(lastKnown ? [lastKnown] : []);
     if (fitRequest.mode === 'latest') {
       if (known.length === 0) return;

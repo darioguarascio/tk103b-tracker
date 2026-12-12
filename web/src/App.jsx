@@ -28,6 +28,7 @@ import {
   batterySeries,
   batteryTripText,
   extendSessions,
+  haversineKm,
   panBatteryWindow,
   zoomBatteryWindow,
   tripColor,
@@ -579,10 +580,18 @@ function BatteryChart({ samples, clockAhead = 0 }) {
   );
 }
 
+function fmtStep(km) {
+  if (!Number.isFinite(km) || km <= 0) return '';
+  if (km < 1) return `${Math.round(km * 1000)} m`;
+  return fmtKm(km);
+}
+
 function TripList({
   sessions,
   selectedId,
   onSelect,
+  focusId,
+  onFocusPoint,
   truncated,
   clockAhead,
   kind,
@@ -599,7 +608,10 @@ function TripList({
   loading,
 }) {
   const listed = [...sessions].reverse();
+  const rawSession = raw && listed.length === 1 && listed[0].kind === 'raw' ? listed[0] : null;
   const noun = raw ? 'Points' : (kind === 'itag' ? 'Sightings' : 'Trips');
+  const count = rawSession ? rawSession.points.length : listed.length;
+  const samePlaceM = Math.round(ITAG_SAME_PLACE_KM * 1000);
   return (
     <>
       <div className="trip-range">
@@ -643,22 +655,54 @@ function TripList({
         </div>
       </div>
       <div className="trip-head">
-        <h3>{noun} ({listed.length})</h3>
+        <h3>{noun} ({count})</h3>
       </div>
       <p className="sidebar-summary">
         {loading
           ? 'Loading…'
           : (kind === 'itag'
             ? (raw
-              ? 'Every saved fix in this range, in order. Replay walks them one by one.'
-              : 'Pings within 700 m of the first ping of a stop are one stop, however long the tag was quiet. A ping farther away is the trip between them.')
+              ? 'Each saved fix, newest first. Tap one to show it on the map.'
+              : `Pings within ${samePlaceM} m of the first ping of a stop are one stop, however long the tag was quiet. A ping farther away is the trip between them.`)
             : 'Pick a trip to see where it went. Time parked in one place is listed from its start until it left.')}
       </p>
       {truncated && (
         <p className="sidebar-summary">This range is too large. Narrow the dates to see every trip.</p>
       )}
       <div className="event-list">
-        {listed.map((session) => {
+        {rawSession && [...rawSession.points].reverse().map((point, revIndex, rows) => {
+          const index = rawSession.points.length - 1 - revIndex;
+          const prev = index > 0 ? rawSession.points[index - 1] : null;
+          const step = prev ? fmtStep(haversineKm(prev, point)) : '';
+          const when = gpsDate(point.gps_time, clockAhead);
+          const day = when
+            ? when.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+            : '—';
+          const clock = when
+            ? when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            : '—';
+          const selected = focusId != null && String(focusId) === String(point.id);
+          return (
+            <div
+              key={point.id ?? index}
+              className={`session-block ${selected ? 'selected' : ''}`}
+              style={{ borderRightColor: tripColor(rawSession) }}
+            >
+              <button
+                type="button"
+                className="session-item"
+                onClick={() => onFocusPoint?.(point)}
+              >
+                <span className="session-day">{day}</span>
+                <span className="session-span">{clock}</span>
+                <span className="session-stats">
+                  {[step, `${rows.length - revIndex} / ${rows.length}`].filter(Boolean).join(' · ')}
+                </span>
+              </button>
+            </div>
+          );
+        })}
+        {!rawSession && listed.map((session) => {
           const when = sessionWhen(session, clockAhead);
           const color = tripColor(session);
           const charge = selectedId === session.id ? batterySeries(session) : [];
@@ -691,8 +735,8 @@ function TripList({
             </div>
           );
         })}
-        {listed.length === 0 && (
-          <div className="event-item empty-trip">No trips in this range.</div>
+        {count === 0 && (
+          <div className="event-item empty-trip">{raw ? 'No fixes in this range.' : 'No trips in this range.'}</div>
         )}
       </div>
     </>
@@ -722,6 +766,7 @@ export default function App() {
   const [pushError, setPushError] = useState('');
   const [liveFollow, setLiveFollow] = useState(false);
   const [rawPoints, setRawPoints] = useState(false);
+  const [focusPoint, setFocusPoint] = useState(null);
   const [playing, setPlaying] = useState(false);
   const [replaying, setReplaying] = useState(false);
   const [frame, setFrame] = useState(0);
@@ -978,6 +1023,7 @@ export default function App() {
       fleetFitKey.current = '';
       setMenuOpen(false);
       setTrackerId(MAIN_TRACKER);
+      setFocusPoint(null);
       setLiveFollow(false);
       setPlaying(false);
       setReplaying(false);
@@ -991,6 +1037,7 @@ export default function App() {
     pinLastKnownRef.current = true;
     const tracker = trackers.find((t) => String(t.id) === String(id));
     setTrackerId(String(id));
+    setFocusPoint(null);
     setLiveFollow(false);
     sessionsRef.current = [];
     setSessions([]);
@@ -1035,6 +1082,7 @@ export default function App() {
     if (!session) return;
     pinLastKnownRef.current = false;
     setSelectedSessionId(id);
+    setFocusPoint(null);
     setLiveFollow(false);
     setPlaying(false);
     setReplaying(false);
@@ -1042,6 +1090,30 @@ export default function App() {
     setFitRequest({ token: Date.now(), mode: 'active' });
     setTripsOpen(false);
   }, [sessions]);
+
+  const focusFix = useCallback((point) => {
+    if (!point) return;
+    const raw = sessions.find((s) => s.kind === 'raw');
+    pinLastKnownRef.current = false;
+    if (raw) setSelectedSessionId(raw.id);
+    setFocusPoint(point);
+    setLiveFollow(false);
+    setPlaying(false);
+    setReplaying(false);
+    const idx = (raw?.points || []).findIndex((p) => String(p.id) === String(point.id));
+    if (idx >= 0) setFrame(idx);
+    setFitRequest({
+      token: Date.now(),
+      mode: 'point',
+      lat: Number(point.lat),
+      lng: Number(point.lng),
+    });
+  }, [sessions]);
+
+  const setRaw = useCallback((value) => {
+    setFocusPoint(null);
+    setRawPoints(value);
+  }, []);
 
   const applyDateWindow = (days, id) => {
     pinLastKnownRef.current = false;
@@ -1147,11 +1219,13 @@ export default function App() {
     sessions,
     selectedId: selectedSessionId,
     onSelect: selectSession,
+    focusId: focusPoint?.id,
+    onFocusPoint: focusFix,
     truncated,
     clockAhead,
     kind: trackerKind,
     raw: rawPoints,
-    setRaw: setRawPoints,
+    setRaw,
     from,
     setFrom,
     to,
@@ -1171,7 +1245,15 @@ export default function App() {
   const selectedWhen = selected ? sessionWhen(selected, clockAhead) : null;
   const listedTrips = [...sessions].reverse();
   const tripIndex = listedTrips.findIndex((s) => s.id === selectedSessionId);
+  const rawList = rawPoints && selected?.kind === 'raw' ? (selected.points || []) : null;
+  const focusIndex = rawList ? rawList.findIndex((p) => String(p.id) === String(focusPoint?.id)) : -1;
   const goTrip = (delta) => {
+    if (rawList?.length) {
+      const i = focusIndex < 0 ? rawList.length - 1 : focusIndex;
+      const next = rawList[i - delta];
+      if (next) focusFix(next);
+      return;
+    }
     const next = listedTrips[tripIndex + delta];
     if (next) selectSession(next.id);
   };
@@ -1377,11 +1459,11 @@ export default function App() {
             fitRequest={fitRequest}
             lastKnown={overview || replaying ? null : latestFix}
             current={overview ? null : {
-              ...(replaying ? replayPoint : latestFix),
+              ...((!replaying && focusPoint && selected?.kind === 'raw') ? focusPoint : (replaying ? replayPoint : latestFix)),
               icon: selectedTracker?.icon || '',
               kind: trackerKind,
             }}
-            isLive={!overview && !replaying}
+            isLive={!overview && !replaying && !(focusPoint && selected?.kind === 'raw')}
             followEnabled={!overview && (liveFollow || playing)}
             places={places}
             onSelectPlace={openTracker}
@@ -1403,12 +1485,12 @@ export default function App() {
 
       <footer className="status-bar status-bar-live">
         {!overview && listedTrips.length > 0 && (
-          <nav className="trip-pager" aria-label="Trips">
+          <nav className="trip-pager" aria-label={rawList ? 'Points' : 'Trips'}>
             <button
               type="button"
               onClick={() => goTrip(-1)}
-              disabled={tripIndex <= 0}
-              aria-label="Previous trip"
+              disabled={rawList ? (focusIndex < 0 || focusIndex >= rawList.length - 1) : tripIndex <= 0}
+              aria-label={rawList ? 'Newer point' : 'Previous trip'}
             >
               ‹ Prev
             </button>
@@ -1417,17 +1499,21 @@ export default function App() {
                 <i className="session-swatch" style={{ background: tripColor(selected) }} />
               )}
               <span className="trip-pager-when">
-                {selectedWhen ? `${selectedWhen.day} ${selectedWhen.span}` : 'Trip'}
+                {rawList
+                  ? fmtTime((focusPoint || rawList[rawList.length - 1])?.gps_time, clockAhead)
+                  : (selectedWhen ? `${selectedWhen.day} ${selectedWhen.span}` : 'Trip')}
               </span>
               <span className="trip-pager-count">
-                {Math.max(tripIndex, 0) + 1} / {listedTrips.length}
+                {rawList
+                  ? `${focusIndex < 0 ? 1 : rawList.length - focusIndex} / ${rawList.length}`
+                  : `${Math.max(tripIndex, 0) + 1} / ${listedTrips.length}`}
               </span>
             </span>
             <button
               type="button"
               onClick={() => goTrip(1)}
-              disabled={tripIndex < 0 || tripIndex >= listedTrips.length - 1}
-              aria-label="Next trip"
+              disabled={rawList ? focusIndex === 0 : (tripIndex < 0 || tripIndex >= listedTrips.length - 1)}
+              aria-label={rawList ? 'Older point' : 'Next trip'}
             >
               Next ›
             </button>

@@ -1,9 +1,11 @@
 const { haversineKm } = require('./geo');
 
-// Fiesta rides in the GPS car. Crowd fixes that matched the car stayed within
-// about 0.3 km of it, so two reports of one place can be ~0.6 km apart.
-const SAME_PLACE_KM = 0.7;
-const SPIKE_KM = 1;
+// Home reports for a parked tag sit within about 60 m. 0.7 km swallowed a
+// real bike outing of a few hundred metres into the same stop.
+const SAME_PLACE_KM = 0.3;
+// A single crowd fix that jumps across the city and comes straight back is
+// noise. A 1–2 km out-and-back is a ride and must stay.
+const SPIKE_KM = 15;
 const SPIKE_SPAN_KM = 0.8;
 const SPIKE_WINDOW_MS = 3 * 60 * 60 * 1000;
 

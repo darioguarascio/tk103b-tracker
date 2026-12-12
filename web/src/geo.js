@@ -7,7 +7,7 @@ function toRad(deg) {
   return (deg * Math.PI) / 180;
 }
 
-function haversineKm(a, b) {
+export function haversineKm(a, b) {
   const dLat = toRad(b.lat - a.lat);
   const dLng = toRad(b.lng - a.lng);
   const lat1 = toRad(a.lat);
@@ -107,8 +107,8 @@ export function filterPlausiblePositions(points) {
 
 export const SESSION_GAP_MS = 20 * 60 * 1000;
 const MIN_TRIP_KM = 0.15;
-// Crowd fixes of one real spot land up to about 0.3 km apart from the car, so two of them can be ~0.6 km apart.
-export const ITAG_SAME_PLACE_KM = 0.7;
+// Matches server/inCar.js SAME_PLACE_KM. A few hundred metres is a new place.
+export const ITAG_SAME_PLACE_KM = 0.3;
 const PATH_STEP_KM = 0.2;
 const MOVE_ANCHOR_KM = 0.08;
 

@@ -6,8 +6,8 @@ function point(iso, lat, lng) {
   return { id: Date.parse(iso), gps_time: iso, lat, lng, type: 'tracker', speed: 0, angle: 0 };
 }
 
-test('same-place radius comes from the car comparison', () => {
-  assert.equal(SAME_PLACE_KM, 0.7);
+test('same-place radius keeps a short bike move out of the home stop', () => {
+  assert.equal(SAME_PLACE_KM, 0.3);
 });
 
 test('raw keeps every saved fix and does not group a stay', () => {
@@ -95,6 +95,30 @@ test('a long silence then a new place is still a trip', () => {
   assert.ok(sessions[1].distance_km > 1);
   assert.ok(sessions[1].duration_s > 24 * 60 * 60);
   assert.equal(sessions[2].kind, 'park');
+});
+
+test('a half-kilometre outing is its own stop', () => {
+  const sessions = buildItagSessions([
+    point('2026-12-12T08:27:00Z', 45.49448, 9.14990),
+    point('2026-12-12T09:04:00Z', 45.49085, 9.14554),
+    point('2026-12-12T09:40:00Z', 45.49097, 9.14695),
+    point('2026-12-12T10:14:00Z', 45.49440, 9.14949),
+  ]);
+  const trips = sessions.filter((s) => s.kind !== 'park');
+  assert.ok(trips.some((s) => s.distance_km >= 0.4));
+  assert.ok(sessions.some((s) => s.kind === 'park'));
+  assert.ok(sessions.length >= 2);
+});
+
+test('one fix a couple of kilometres away is kept', () => {
+  const sessions = buildItagSessions([
+    point('2026-12-12T08:00:00Z', 45.4944, 9.1495),
+    point('2026-12-12T08:30:00Z', 45.4944, 9.1495),
+    point('2026-12-12T09:00:00Z', 45.508, 9.165),
+    point('2026-12-12T10:00:00Z', 45.4945, 9.1496),
+    point('2026-12-12T10:30:00Z', 45.4944, 9.1495),
+  ]);
+  assert.ok(sessions.some((s) => s.kind !== 'park' && s.distance_km >= 1));
 });
 
 test('a teleport that returns is not a new place', () => {
