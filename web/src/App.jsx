@@ -1483,6 +1483,7 @@ export default function App() {
               ...markerFix,
               icon: selectedTracker?.icon || '',
               kind: trackerKind,
+              replaying,
             }}
             isLive={!overview && markerLive}
             followEnabled={!overview && (liveFollow || playing)}

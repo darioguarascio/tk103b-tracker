@@ -222,7 +222,12 @@ function drawPlaces(layer, places, onSelect) {
   }
 }
 
-function drawSessions(layer, sessions, activeId, revealUntil, onSelect, current) {
+function sameSpot(a, b) {
+  if (a?.lat == null || a?.lng == null || b?.lat == null || b?.lng == null) return false;
+  return placeDistanceKm(a, b) < 0.02;
+}
+
+function drawSessions(layer, sessions, activeId, revealUntil, onSelect, current, replaying) {
   layer.clearLayers();
   const session = (sessions || []).find((s) => s.id === activeId);
   if (!session) return;
@@ -249,8 +254,8 @@ function drawSessions(layer, sessions, activeId, revealUntil, onSelect, current)
   addLine(layer, traveled, { color, weight: 5, opacity: 0.95 }, select);
   addDirectionArrows(layer, rest.length > 1 ? rest : [], color, 4);
   addDirectionArrows(layer, traveled, color, 6);
-  addEndpoint(layer, points[0], 'start', false);
-  addEndpoint(layer, points[points.length - 1], 'end', false);
+  if (!(replaying && sameSpot(points[0], current))) addEndpoint(layer, points[0], 'start', false);
+  if (!replaying) addEndpoint(layer, points[points.length - 1], 'end', false);
 }
 
 export default function MapView({
@@ -372,8 +377,9 @@ export default function MapView({
       revealUntil,
       (id) => onSelectRef.current?.(id),
       current,
+      revealUntil != null || current?.replaying,
     );
-  }, [sessions, activeSessionId, revealUntil, places, current?.lat, current?.lng]);
+  }, [sessions, activeSessionId, revealUntil, places, current?.lat, current?.lng, current?.replaying]);
 
   useEffect(() => {
     const layer = placesLayerRef.current;
