@@ -151,6 +151,49 @@ export function sortTrackersByLastSeen(trackers) {
   });
 }
 
+function trackerKind(tracker) {
+  return tracker?.kind === 'itag' || tracker?.kind === 'niu' ? tracker.kind : 'gps';
+}
+
+function batteryRank(level) {
+  if (typeof level === 'number' && Number.isFinite(level)) return level;
+  if (typeof level === 'string' && level.trim() !== '' && Number.isFinite(Number(level))) return Number(level);
+  const word = String(level || '').trim().toLowerCase();
+  if (word === 'full') return 100;
+  if (word === 'medium') return 60;
+  if (word === 'low') return 30;
+  if (word === 'very low') return 10;
+  return Number.NEGATIVE_INFINITY;
+}
+
+export function fleetTrackers(trackers, { query = '', kind = '', sort = 'seen' } = {}) {
+  const needle = String(query || '').trim().toLowerCase();
+  const rows = (trackers || []).filter((tracker) => {
+    if (kind && trackerKind(tracker) !== kind) return false;
+    if (!needle) return true;
+    return [tracker?.label, tracker?.imei, tracker?.code, tracker?.model, tracker?.device]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase()
+      .includes(needle);
+  });
+  if (sort === 'name') {
+    return [...rows].sort((a, b) => String(a?.label || a?.imei || '').localeCompare(
+      String(b?.label || b?.imei || ''),
+      undefined,
+      { sensitivity: 'base' },
+    ));
+  }
+  if (sort === 'battery') {
+    return [...rows].sort((a, b) => {
+      const delta = batteryRank(b?.battery) - batteryRank(a?.battery);
+      if (delta) return delta;
+      return String(a?.label || '').localeCompare(String(b?.label || ''));
+    });
+  }
+  return sortTrackersByLastSeen(rows);
+}
+
 export function fmtSeen(iso, nowMs = Date.now(), aheadMs = TRACKER_CLOCK_AHEAD_MS) {
   const at = gpsDate(iso, aheadMs);
   if (!at) return '—';

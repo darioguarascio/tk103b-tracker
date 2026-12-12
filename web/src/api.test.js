@@ -3,6 +3,7 @@ import {
   eventColor,
   fmtAge,
   fmtSeen,
+  fleetTrackers,
   sortTrackersByLastSeen,
   gpsDate,
   isLiveToastType,
@@ -98,6 +99,24 @@ describe('sortTrackersByLastSeen', () => {
       { label: 'Car', kind: 'gps', last_seen: '2026-12-09T13:30:00Z' },
     ]);
     expect(rows.map((row) => row.label)).toEqual(['Scooter', 'Car']);
+  });
+});
+
+describe('fleetTrackers', () => {
+  const rows = [
+    { label: 'Cargo', kind: 'itag', code: 'ABCD', battery: 'Low', last_seen: '2026-12-09T09:00:00Z' },
+    { label: 'samui', kind: 'niu', model: 'N-Qi Sport', battery: 40, last_seen: '2026-12-09T12:00:00Z' },
+    { label: 'Car', kind: 'gps', battery: null, last_seen: '2026-12-09T13:30:00Z' },
+  ];
+
+  it('filters by type and by name or code', () => {
+    expect(fleetTrackers(rows, { kind: 'niu' }).map((row) => row.label)).toEqual(['samui']);
+    expect(fleetTrackers(rows, { query: 'abcd' }).map((row) => row.label)).toEqual(['Cargo']);
+  });
+
+  it('sorts by name or by battery', () => {
+    expect(fleetTrackers(rows, { sort: 'name' }).map((row) => row.label)).toEqual(['Car', 'Cargo', 'samui']);
+    expect(fleetTrackers(rows, { sort: 'battery' }).map((row) => row.label)).toEqual(['samui', 'Cargo', 'Car']);
   });
 });
 

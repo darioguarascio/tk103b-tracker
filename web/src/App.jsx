@@ -4,6 +4,7 @@ import {
   TRACKER_CLOCK_AHEAD_MS,
   fetchJson,
   fmtSeen,
+  fleetTrackers,
   sortTrackersByLastSeen,
   fmtDuration,
   fmtKm,
@@ -257,17 +258,51 @@ function BatteryIcon({ level }) {
 }
 
 function FleetList({ trackers, nowMs, onOpen, copyCode }) {
-  const located = trackers.filter((tracker) => Number.isFinite(Number(tracker.lat)) && Number.isFinite(Number(tracker.lng)));
+  const [query, setQuery] = useState('');
+  const [kind, setKind] = useState('');
+  const [sort, setSort] = useState('seen');
+  const listed = fleetTrackers(trackers, { query, kind, sort });
+  const located = listed.filter((tracker) => Number.isFinite(Number(tracker.lat)) && Number.isFinite(Number(tracker.lng)));
+  const filtered = query.trim() !== '' || kind !== '';
   return (
     <>
+      <div className="trip-range">
+        <label>
+          Find
+          <input
+            value={query}
+            placeholder="Name or code"
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </label>
+        <div className="trip-range-row fleet-filters">
+          <label>
+            Type
+            <select value={kind} onChange={(event) => setKind(event.target.value)}>
+              <option value="">All</option>
+              <option value="gps">GPS</option>
+              <option value="itag">AirTag</option>
+              <option value="niu">Scooter</option>
+            </select>
+          </label>
+          <label>
+            Sort
+            <select value={sort} onChange={(event) => setSort(event.target.value)}>
+              <option value="seen">Last seen</option>
+              <option value="name">Name</option>
+              <option value="battery">Battery</option>
+            </select>
+          </label>
+        </div>
+      </div>
       <div className="trip-head">
-        <h3>Trackers ({trackers.length})</h3>
+        <h3>Trackers ({filtered ? `${listed.length} of ${trackers.length}` : trackers.length})</h3>
       </div>
       <p className="sidebar-summary">
         Last known place of each tracker. Point at a pin for its name, or open one to see its path.
       </p>
       <div className="event-list">
-        {trackers.map((tracker) => {
+        {listed.map((tracker) => {
           const seen = tracker.last_seen ? fmtSeen(tracker.last_seen, nowMs, trackerAhead(tracker)) : 'No position yet';
           const detail = tracker.kind === 'itag'
             ? [tracker.code, tracker.device || 'AirTag'].filter(Boolean).join(' · ')
@@ -301,13 +336,13 @@ function FleetList({ trackers, nowMs, onOpen, copyCode }) {
             </button>
           );
         })}
-        {trackers.length === 0 && (
-          <div className="event-item empty-trip">No trackers yet.</div>
+        {listed.length === 0 && (
+          <div className="event-item empty-trip">{filtered ? 'No trackers match.' : 'No trackers yet.'}</div>
         )}
       </div>
-      {located.length !== trackers.length && trackers.length > 0 && (
+      {located.length !== listed.length && listed.length > 0 && (
         <p className="sidebar-summary">
-          {trackers.length - located.length} have no position yet.
+          {listed.length - located.length} have no position yet.
         </p>
       )}
     </>

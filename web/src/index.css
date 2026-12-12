@@ -490,6 +490,15 @@ html, body, #root {
   min-width: 0;
 }
 
+.fleet-filters {
+  flex-direction: row;
+}
+
+.fleet-filters label {
+  flex: 1;
+  min-width: 0;
+}
+
 .trip-head {
   display: flex;
   align-items: center;
