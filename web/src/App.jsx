@@ -607,6 +607,12 @@ function TripList({
   onUserRange,
   loading,
 }) {
+  const pointRowRef = useRef(null);
+  useEffect(() => {
+    const row = pointRowRef.current;
+    if (!row || row.getClientRects().length === 0) return;
+    row.scrollIntoView({ block: 'nearest' });
+  }, [focusId]);
   const listed = [...sessions].reverse();
   const rawSession = raw && listed.length === 1 && listed[0].kind === 'raw' ? listed[0] : null;
   const noun = raw ? 'Points' : (kind === 'itag' ? 'Sightings' : 'Trips');
@@ -685,6 +691,7 @@ function TripList({
           return (
             <div
               key={point.id ?? index}
+              ref={selected ? pointRowRef : null}
               className={`session-block ${selected ? 'selected' : ''}`}
               style={{ borderRightColor: tripColor(rawSession) }}
             >
@@ -968,6 +975,13 @@ export default function App() {
   useEffect(() => {
     setFrame((f) => Math.min(f, Math.max(0, replayPoints.length - 1)));
   }, [replayPoints.length]);
+
+  useEffect(() => {
+    if (!replaying || selected?.kind !== 'raw' || !replayPoint) return;
+    setFocusPoint((prev) => (
+      prev && String(prev.id) === String(replayPoint.id) ? prev : replayPoint
+    ));
+  }, [replaying, selected?.kind, replayPoint]);
 
   useEffect(() => {
     if (!playing || replayPoints.length === 0) return undefined;
