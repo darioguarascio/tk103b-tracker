@@ -171,14 +171,42 @@ function placeDistanceKm(a, b) {
   return 2 * r * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-function groupPlaces(places) {
+const CLUSTER_PX = 44;
+
+function clusterByPixel(items, radius) {
+  const limit = radius * radius;
   const groups = [];
-  for (const place of places || []) {
-    const hit = groups.find((group) => placeDistanceKm(group, place) <= 0.08);
-    if (hit) hit.members.push(place);
-    else groups.push({ lat: place.lat, lng: place.lng, members: [place] });
+  for (const item of items) {
+    const hit = groups.find((group) => group.items.some((other) => {
+      const dx = other.x - item.x;
+      const dy = other.y - item.y;
+      return dx * dx + dy * dy <= limit;
+    }));
+    if (hit) hit.items.push(item);
+    else groups.push({ items: [item] });
   }
   return groups;
+}
+
+function createClusterIcon(count) {
+  return L.divIcon({
+    className: 'car-marker place-marker place-cluster-marker',
+    html: `<span class="place-cluster">${count}</span>`,
+    iconSize: [44, 44],
+    iconAnchor: [22, 22],
+  });
+}
+
+function ringLatLngs(map, lat, lng, count) {
+  const center = map.latLngToLayerPoint([lat, lng]);
+  const radius = 24 + count * 8;
+  return Array.from({ length: count }, (_, index) => {
+    const angle = (-Math.PI / 2) + ((2 * Math.PI * index) / count);
+    return map.layerPointToLatLng([
+      center.x + Math.cos(angle) * radius,
+      center.y + Math.sin(angle) * radius,
+    ]);
+  });
 }
 
 function createPlaceIcon(kind, members) {
@@ -203,21 +231,94 @@ function createPlaceIcon(kind, members) {
   });
 }
 
-function drawPlaces(layer, places, onSelect) {
+function addPlaceMarker(layer, place, onSelect) {
+  const marker = L.marker([place.lat, place.lng], {
+    icon: createPlaceIcon(place.kind, [place]),
+    keyboard: true,
+    zIndexOffset: 500,
+  });
+  marker.bindTooltip(escapeHtml(place.label), {
+    direction: 'top',
+    offset: [0, -8],
+    className: 'place-label',
+    opacity: 1,
+  });
+  marker.on('click', (event) => {
+    L.DomEvent.stopPropagation(event);
+    onSelect?.(place.id);
+  });
+  marker.addTo(layer);
+}
+
+function openCluster(map, members, onSpider) {
+  const bounds = L.latLngBounds(members.map((member) => [Number(member.lat), Number(member.lng)]));
+  const center = bounds.getCenter();
+  const span = Math.max(
+    Math.abs(bounds.getNorth() - bounds.getSouth()),
+    Math.abs(bounds.getEast() - bounds.getWest()),
+  );
+  let needed = map.getZoom();
+  if (span > 1e-6) needed = map.getBoundsZoom(bounds.pad(1), false);
+  if (Number.isFinite(needed) && needed > map.getZoom() + 0.2) {
+    map.setView(center, Math.min(needed, map.getZoom() + 2, map.getMaxZoom()));
+    return;
+  }
+  onSpider?.(members);
+}
+
+function drawPlaces(layer, places, map, onSelect, spiderIds, onSpider) {
   layer.clearLayers();
-  for (const group of groupPlaces(places)) {
-    const lead = group.members.find((member) => member.kind !== 'itag') || group.members[0];
-    const marker = L.marker([group.lat, group.lng], {
-      icon: createPlaceIcon(lead.kind, group.members),
-      keyboard: true,
+  const open = new Set(spiderIds || []);
+  const loose = [];
+  const spiderMembers = [];
+  for (const place of places || []) {
+    if (open.has(place.id)) spiderMembers.push(place);
+    else loose.push(place);
+  }
+  if (spiderMembers.length) {
+    const lat = spiderMembers.reduce((sum, place) => sum + place.lat, 0) / spiderMembers.length;
+    const lng = spiderMembers.reduce((sum, place) => sum + place.lng, 0) / spiderMembers.length;
+    const laid = ringLatLngs(map, lat, lng, spiderMembers.length);
+    const origin = L.latLng(lat, lng);
+    spiderMembers.forEach((place, index) => {
+      const at = laid[index];
+      L.polyline([origin, at], {
+        color: '#8b9cb3',
+        weight: 1,
+        opacity: 0.85,
+        interactive: false,
+      }).addTo(layer);
+      addPlaceMarker(layer, { ...place, lat: at.lat, lng: at.lng }, onSelect);
     });
-    marker.bindTooltip(group.members.map((member) => escapeHtml(member.label)).join('<br>'), {
+  }
+  const projected = loose.map((place) => {
+    const point = map.latLngToLayerPoint([place.lat, place.lng]);
+    return { place, x: point.x, y: point.y };
+  });
+  for (const group of clusterByPixel(projected, CLUSTER_PX)) {
+    if (group.items.length === 1) {
+      addPlaceMarker(layer, group.items[0].place, onSelect);
+      continue;
+    }
+    const members = group.items.map((item) => item.place);
+    const x = group.items.reduce((sum, item) => sum + item.x, 0) / group.items.length;
+    const y = group.items.reduce((sum, item) => sum + item.y, 0) / group.items.length;
+    const at = map.layerPointToLatLng([x, y]);
+    const marker = L.marker(at, {
+      icon: createClusterIcon(members.length),
+      keyboard: true,
+      zIndexOffset: 300,
+    });
+    marker.bindTooltip(members.map((member) => escapeHtml(member.label)).join('<br>'), {
       direction: 'top',
       offset: [0, -8],
       className: 'place-label',
       opacity: 1,
     });
-    marker.on('click', () => onSelect?.(lead.id));
+    marker.on('click', (event) => {
+      L.DomEvent.stopPropagation(event);
+      openCluster(map, members, onSpider);
+    });
     marker.addTo(layer);
   }
 }
@@ -277,6 +378,7 @@ export default function MapView({
   const mapRef = useRef(null);
   const trackLayerRef = useRef(null);
   const placesLayerRef = useRef(null);
+  const spiderRef = useRef(null);
   const markerRef = useRef(null);
   const suppressPanRef = useRef(false);
   const followRef = useRef(false);
@@ -382,13 +484,34 @@ export default function MapView({
   }, [sessions, activeSessionId, revealUntil, places, current?.lat, current?.lng, current?.replaying]);
 
   useEffect(() => {
+    const map = mapRef.current;
     const layer = placesLayerRef.current;
-    if (!layer) return;
+    if (!map || !layer) return undefined;
     if (!places) {
       layer.clearLayers();
-      return;
+      spiderRef.current = null;
+      return undefined;
     }
-    drawPlaces(layer, places, (id) => onSelectPlaceRef.current?.(id));
+    const draw = () => {
+      drawPlaces(
+        layer,
+        places,
+        map,
+        (id) => onSelectPlaceRef.current?.(id),
+        spiderRef.current,
+        (members) => {
+          spiderRef.current = members.map((member) => member.id);
+          draw();
+        },
+      );
+    };
+    draw();
+    const onZoom = () => {
+      spiderRef.current = null;
+      draw();
+    };
+    map.on('zoomend', onZoom);
+    return () => map.off('zoomend', onZoom);
   }, [places]);
 
   useEffect(() => {

@@ -783,13 +783,30 @@ html, body, #root {
   background: var(--accent);
 }
 
-.leaflet-div-icon.place-glyph-marker {
+.leaflet-div-icon.place-glyph-marker,
+.leaflet-div-icon.place-cluster-marker {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 4px;
   background: transparent;
   border: none;
+}
+
+.place-cluster {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #1a2332;
+  color: #fff;
+  border: 2px solid #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
 }
 
 .place-glyph {
