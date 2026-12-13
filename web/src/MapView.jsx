@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { fetchJson, fmtAgo, fmtFixStamp } from './api';
-import { fixAgeScale, trackDirections, tripColor } from './geo';
+import { fixAgeScale, neighborFixes, trackDirections, tripColor } from './geo';
 
 const MARKER_SIZE = 24;
 const MARKER_SIZE_LIVE = 32;
@@ -328,9 +328,26 @@ function sameSpot(a, b) {
   return placeDistanceKm(a, b) < 0.02;
 }
 
+function addNeighborLink(layer, points, index) {
+  const around = neighborFixes(points, index);
+  if (around.length < 2) return;
+  L.polyline(around.map((p) => [Number(p.lat), Number(p.lng)]), {
+    color: '#f8fafc',
+    weight: 3,
+    opacity: 0.9,
+    dashArray: '7 6',
+    lineCap: 'round',
+    interactive: false,
+  }).addTo(layer);
+}
+
 function addFixDots(layer, points, activePointId, clockAhead, onPick, revealUntil) {
   const colorOf = fixAgeScale(points);
   const limit = revealUntil ? new Date(revealUntil).getTime() : null;
+  const selectedIndex = points.findIndex((point) => (
+    activePointId != null && String(point?.id) === String(activePointId)
+  ));
+  if (selectedIndex >= 0) addNeighborLink(layer, points, selectedIndex);
   const selectedDots = [];
   points.forEach((point, index) => {
     if (point?.lat == null || point?.lng == null) return;

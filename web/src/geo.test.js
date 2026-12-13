@@ -14,6 +14,7 @@ import {
   trackDirections,
   fixAgeColor,
   fixAgeScale,
+  neighborFixes,
   tripColor,
   DATE_WINDOWS,
   presetWindow,
@@ -216,6 +217,27 @@ describe('bearingDeg', () => {
     const deg = bearingDeg({ lat: 45, lng: 9 }, { lat: 45, lng: 9.01 });
     expect(deg).toBeGreaterThan(85);
     expect(deg).toBeLessThan(95);
+  });
+});
+
+describe('neighborFixes', () => {
+  const points = [
+    { id: 1, lat: 1, lng: 1 },
+    { id: 2, lat: null, lng: null },
+    { id: 3, lat: 3, lng: 3 },
+    { id: 4, lat: 4, lng: 4 },
+  ];
+
+  it('keeps the selected fix and the neighbors that have a position', () => {
+    const line = [
+      { id: 1, lat: 1, lng: 1 },
+      { id: 2, lat: 2, lng: 2 },
+      { id: 3, lat: 3, lng: 3 },
+    ];
+    expect(neighborFixes(line, 1).map((p) => p.id)).toEqual([1, 2, 3]);
+    expect(neighborFixes(points, 2).map((p) => p.id)).toEqual([3, 4]);
+    expect(neighborFixes(points, 3).map((p) => p.id)).toEqual([3, 4]);
+    expect(neighborFixes(points, 1)).toEqual([]);
   });
 });
 

@@ -299,6 +299,13 @@ export function fixAgeColor(t) {
   return `hsl(${hue} 78% 46%)`;
 }
 
+export function neighborFixes(points, index) {
+  const point = points?.[index];
+  if (!point || point.lat == null || point.lng == null) return [];
+  return [points[index - 1], point, points[index + 1]]
+    .filter((p) => p && p.lat != null && p.lng != null);
+}
+
 export function fixAgeScale(points) {
   let min = Infinity;
   let max = -Infinity;
