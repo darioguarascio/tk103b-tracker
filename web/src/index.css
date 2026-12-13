@@ -764,6 +764,8 @@ html, body, #root {
   border-radius: 999px;
   background: linear-gradient(90deg, hsl(222 78% 46%), hsl(111 78% 46%), hsl(0 78% 46%));
 }
+.swatch-prev { background: #1d4ed8; }
+.swatch-next { background: #ea580c; }
 .swatch-start { background: #16a34a; }
 .swatch-end { background: #dc2626; }
 .swatch-gps, .session-swatch.swatch-gps { background: var(--accent); }

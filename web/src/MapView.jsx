@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { fetchJson, fmtAgo, fmtFixStamp } from './api';
-import { fixAgeScale, neighborFixes, trackDirections, tripColor } from './geo';
+import { fixAgeScale, trackDirections, tripColor } from './geo';
 
 const MARKER_SIZE = 24;
 const MARKER_SIZE_LIVE = 32;
@@ -328,14 +328,23 @@ function sameSpot(a, b) {
   return placeDistanceKm(a, b) < 0.02;
 }
 
-function addNeighborLink(layer, points, index) {
-  const around = neighborFixes(points, index);
-  if (around.length < 2) return;
-  L.polyline(around.map((p) => [Number(p.lat), Number(p.lng)]), {
-    color: '#f8fafc',
-    weight: 3,
+const PREV_LINK = '#1d4ed8';
+const NEXT_LINK = '#ea580c';
+
+function addLinkSegment(layer, from, to, color) {
+  if (from?.lat == null || from?.lng == null || to?.lat == null || to?.lng == null) return;
+  const latlngs = [[Number(from.lat), Number(from.lng)], [Number(to.lat), Number(to.lng)]];
+  L.polyline(latlngs, {
+    color: '#0f172a',
+    weight: 8,
     opacity: 0.9,
-    dashArray: '7 6',
+    lineCap: 'round',
+    interactive: false,
+  }).addTo(layer);
+  L.polyline(latlngs, {
+    color,
+    weight: 5,
+    opacity: 1,
     lineCap: 'round',
     interactive: false,
   }).addTo(layer);
@@ -347,20 +356,26 @@ function addFixDots(layer, points, activePointId, clockAhead, onPick, revealUnti
   const selectedIndex = points.findIndex((point) => (
     activePointId != null && String(point?.id) === String(activePointId)
   ));
-  if (selectedIndex >= 0) addNeighborLink(layer, points, selectedIndex);
+  const selectedPoint = selectedIndex >= 0 ? points[selectedIndex] : null;
+  if (selectedPoint) {
+    addLinkSegment(layer, points[selectedIndex - 1], selectedPoint, PREV_LINK);
+    addLinkSegment(layer, selectedPoint, points[selectedIndex + 1], NEXT_LINK);
+  }
   const selectedDots = [];
+  const neighborDots = [];
   points.forEach((point, index) => {
     if (point?.lat == null || point?.lng == null) return;
-    const selected = activePointId != null && String(activePointId) === String(point.id);
+    const selected = index === selectedIndex;
+    const linkColor = index === selectedIndex - 1 ? PREV_LINK : (index === selectedIndex + 1 ? NEXT_LINK : null);
     const at = Date.parse(point.gps_time);
     const upcoming = limit != null && Number.isFinite(at) && at > limit;
     const dot = L.circleMarker([Number(point.lat), Number(point.lng)], {
-      radius: selected ? 8 : 6,
+      radius: selected || linkColor ? 8 : 6,
       color: '#ffffff',
-      weight: selected ? 3 : 2,
-      fillColor: colorOf(point),
-      fillOpacity: upcoming ? 0.28 : 1,
-      opacity: upcoming ? 0.4 : 1,
+      weight: selected || linkColor ? 3 : 2,
+      fillColor: linkColor || colorOf(point),
+      fillOpacity: upcoming && !linkColor ? 0.28 : 1,
+      opacity: upcoming && !linkColor ? 0.4 : 1,
     });
     const prev = index > 0 ? points[index - 1] : null;
     const ago = selected ? fmtAgo(point.gps_time, Date.now(), clockAhead) : '';
@@ -375,8 +390,10 @@ function addFixDots(layer, points, activePointId, clockAhead, onPick, revealUnti
       onPick?.(point);
     });
     if (selected) selectedDots.push(dot);
+    else if (linkColor) neighborDots.push(dot);
     else dot.addTo(layer);
   });
+  neighborDots.forEach((dot) => dot.addTo(layer));
   selectedDots.forEach((dot) => dot.addTo(layer));
 }
 

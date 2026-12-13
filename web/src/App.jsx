@@ -1477,7 +1477,11 @@ export default function App() {
                 <span><i className="swatch swatch-niu" /> Scooter</span>
               </>
             ) : rawList ? (
-              <span><i className="swatch swatch-age" /> Older to newer</span>
+              <>
+                <span><i className="swatch swatch-age" /> Older to newer</span>
+                <span><i className="swatch swatch-prev" /> Previous</span>
+                <span><i className="swatch swatch-next" /> Next</span>
+              </>
             ) : (
               <>
                 <span><i className="swatch swatch-start" /> Start</span>
