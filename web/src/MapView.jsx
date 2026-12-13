@@ -429,14 +429,8 @@ export default function MapView({
     const onDragStart = () => {
       if (!suppressPanRef.current && followRef.current) onUserMoveRef.current?.();
     };
-    const onZoomStart = (e) => {
-      if (!suppressPanRef.current && followRef.current && e.originalEvent) {
-        onUserMoveRef.current?.();
-      }
-    };
 
     map.on('dragstart', onDragStart);
-    map.on('zoomstart', onZoomStart);
 
     let cancelled = false;
     fetchJson('/api/map').then((cfg) => {
@@ -459,7 +453,6 @@ export default function MapView({
       ro.disconnect();
       window.removeEventListener('orientationchange', resize);
       map.off('dragstart', onDragStart);
-      map.off('zoomstart', onZoomStart);
       map.remove();
       mapRef.current = null;
     };
@@ -537,7 +530,7 @@ export default function MapView({
     marker.setLatLng([current.lat, current.lng]);
     if (followPosition) {
       suppressPanRef.current = true;
-      map.setView([current.lat, current.lng], referenceZoom(map.getZoom()), { animate: true });
+      map.panTo([current.lat, current.lng], { animate: true });
       map.once('moveend', () => { suppressPanRef.current = false; });
     }
   }, [current?.lat, current?.lng, current?.gps_time, followPosition, places]);
