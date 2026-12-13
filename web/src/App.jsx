@@ -30,6 +30,7 @@ import {
   batterySeries,
   batteryTripText,
   extendSessions,
+  fixAgeScale,
   haversineKm,
   panBatteryWindow,
   zoomBatteryWindow,
@@ -620,6 +621,7 @@ function TripList({
   }, [focusId]);
   const listed = [...sessions].reverse();
   const rawSession = raw && listed.length === 1 && listed[0].kind === 'raw' ? listed[0] : null;
+  const pointColor = rawSession ? fixAgeScale(rawSession.points) : null;
   const noun = raw ? 'Points' : (kind === 'itag' ? 'Sightings' : 'Trips');
   const count = rawSession ? rawSession.points.length : listed.length;
   const samePlaceM = Math.round(ITAG_SAME_PLACE_KM * 1000);
@@ -700,7 +702,7 @@ function TripList({
               key={point.id ?? index}
               ref={selected ? pointRowRef : null}
               className={`session-block ${selected ? 'selected' : ''}`}
-              style={{ borderRightColor: tripColor(rawSession) }}
+              style={{ borderRightColor: pointColor(point) }}
             >
               <button
                 type="button"
@@ -1474,6 +1476,8 @@ export default function App() {
                 <span><i className="swatch swatch-tag" /> AirTag</span>
                 <span><i className="swatch swatch-niu" /> Scooter</span>
               </>
+            ) : rawList ? (
+              <span><i className="swatch swatch-age" /> Older to newer</span>
             ) : (
               <>
                 <span><i className="swatch swatch-start" /> Start</span>
@@ -1530,7 +1534,10 @@ export default function App() {
             </button>
             <span className="trip-pager-label">
               {selected && (
-                <i className="session-swatch" style={{ background: tripColor(selected) }} />
+                <i
+                  className="session-swatch"
+                  style={{ background: rawList ? fixAgeScale(rawList)(focusPoint || rawList[rawList.length - 1]) : tripColor(selected) }}
+                />
               )}
               <span className="trip-pager-when">
                 {rawList

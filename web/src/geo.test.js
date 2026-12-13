@@ -12,6 +12,8 @@ import {
   extendSessions,
   segmentTrack,
   trackDirections,
+  fixAgeColor,
+  fixAgeScale,
   tripColor,
   DATE_WINDOWS,
   presetWindow,
@@ -214,6 +216,21 @@ describe('bearingDeg', () => {
     const deg = bearingDeg({ lat: 45, lng: 9 }, { lat: 45, lng: 9.01 });
     expect(deg).toBeGreaterThan(85);
     expect(deg).toBeLessThan(95);
+  });
+});
+
+describe('fixAgeColor', () => {
+  it('runs from blue for the oldest fix to red for the newest', () => {
+    expect(fixAgeColor(0)).toBe('hsl(222 78% 46%)');
+    expect(fixAgeColor(1)).toBe('hsl(0 78% 46%)');
+    const color = fixAgeScale([
+      { gps_time: '2026-12-09T08:00:00Z' },
+      { gps_time: '2026-12-11T08:00:00Z' },
+      { gps_time: '2026-12-13T08:00:00Z' },
+    ]);
+    expect(color({ gps_time: '2026-12-09T08:00:00Z' })).toBe('hsl(222 78% 46%)');
+    expect(color({ gps_time: '2026-12-13T08:00:00Z' })).toBe('hsl(0 78% 46%)');
+    expect(color({ gps_time: '2026-12-11T08:00:00Z' })).not.toBe(color({ gps_time: '2026-12-09T08:00:00Z' }));
   });
 });
 

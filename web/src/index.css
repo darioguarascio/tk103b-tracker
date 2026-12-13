@@ -759,6 +759,11 @@ html, body, #root {
   border: 2px solid #fff;
 }
 
+.swatch-age {
+  width: 42px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, hsl(222 78% 46%), hsl(111 78% 46%), hsl(0 78% 46%));
+}
 .swatch-start { background: #16a34a; }
 .swatch-end { background: #dc2626; }
 .swatch-gps, .session-swatch.swatch-gps { background: var(--accent); }

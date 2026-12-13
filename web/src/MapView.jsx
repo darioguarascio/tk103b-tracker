@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { fetchJson, fmtAgo, fmtFixStamp } from './api';
-import { trackDirections, tripColor } from './geo';
+import { fixAgeScale, trackDirections, tripColor } from './geo';
 
 const MARKER_SIZE = 24;
 const MARKER_SIZE_LIVE = 32;
@@ -328,16 +328,22 @@ function sameSpot(a, b) {
   return placeDistanceKm(a, b) < 0.02;
 }
 
-function addFixDots(layer, points, color, activePointId, clockAhead, onPick) {
+function addFixDots(layer, points, activePointId, clockAhead, onPick, revealUntil) {
+  const colorOf = fixAgeScale(points);
+  const limit = revealUntil ? new Date(revealUntil).getTime() : null;
+  const selectedDots = [];
   points.forEach((point, index) => {
     if (point?.lat == null || point?.lng == null) return;
     const selected = activePointId != null && String(activePointId) === String(point.id);
+    const at = Date.parse(point.gps_time);
+    const upcoming = limit != null && Number.isFinite(at) && at > limit;
     const dot = L.circleMarker([Number(point.lat), Number(point.lng)], {
       radius: selected ? 8 : 6,
       color: '#ffffff',
       weight: selected ? 3 : 2,
-      fillColor: color,
-      fillOpacity: 1,
+      fillColor: colorOf(point),
+      fillOpacity: upcoming ? 0.28 : 1,
+      opacity: upcoming ? 0.4 : 1,
     });
     const prev = index > 0 ? points[index - 1] : null;
     const ago = selected ? fmtAgo(point.gps_time, Date.now(), clockAhead) : '';
@@ -351,8 +357,10 @@ function addFixDots(layer, points, color, activePointId, clockAhead, onPick) {
       L.DomEvent.stopPropagation(event);
       onPick?.(point);
     });
-    dot.addTo(layer);
+    if (selected) selectedDots.push(dot);
+    else dot.addTo(layer);
   });
+  selectedDots.forEach((dot) => dot.addTo(layer));
 }
 
 function drawSessions(layer, sessions, activeId, revealUntil, onSelect, current, replaying, onPickPoint, activePointId, clockAhead) {
@@ -362,6 +370,10 @@ function drawSessions(layer, sessions, activeId, revealUntil, onSelect, current,
   const color = tripColor(session);
   const select = () => onSelect?.(session.id);
   const points = session.points || [];
+  if (session.kind === 'raw') {
+    addFixDots(layer, points, activePointId, clockAhead, onPickPoint, revealUntil);
+    return;
+  }
   if (session.kind === 'park') {
     const parked = points[0];
     if (parked?.lat == null || parked?.lng == null) return;
@@ -380,10 +392,6 @@ function drawSessions(layer, sessions, activeId, revealUntil, onSelect, current,
   const { traveled, rest } = splitRevealed(points, revealUntil);
   addLine(layer, rest, { color, weight: 3, opacity: 0.35 }, select);
   addLine(layer, traveled, { color, weight: 5, opacity: 0.95 }, select);
-  if (session.kind === 'raw') {
-    addFixDots(layer, points, color, activePointId, clockAhead, onPickPoint);
-    return;
-  }
   addDirectionArrows(layer, rest.length > 1 ? rest : [], color, 4);
   addDirectionArrows(layer, traveled, color, 6);
   if (!(replaying && sameSpot(points[0], current))) addEndpoint(layer, points[0], 'start', false);

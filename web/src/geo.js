@@ -293,6 +293,28 @@ export function tripColor(session) {
   return TRIP_COLORS[slot % TRIP_COLORS.length];
 }
 
+export function fixAgeColor(t) {
+  const x = Math.min(1, Math.max(0, Number(t) || 0));
+  const hue = Math.round(222 * (1 - x));
+  return `hsl(${hue} 78% 46%)`;
+}
+
+export function fixAgeScale(points) {
+  let min = Infinity;
+  let max = -Infinity;
+  for (const point of points || []) {
+    const t = Date.parse(point?.gps_time);
+    if (!Number.isFinite(t)) continue;
+    if (t < min) min = t;
+    if (t > max) max = t;
+  }
+  return (point) => {
+    const t = Date.parse(point?.gps_time);
+    if (!Number.isFinite(t) || !(max > min)) return fixAgeColor(1);
+    return fixAgeColor((t - min) / (max - min));
+  };
+}
+
 export function sessionFromPoints(points, { allowShort = false, pointCount, stepKm = PATH_STEP_KM, batteries } = {}) {
   const clean = points.map(normalizePoint).filter(Boolean);
   if (!clean.length) return null;
