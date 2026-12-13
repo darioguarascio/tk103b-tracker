@@ -49,6 +49,35 @@ export function storedIso(realMs, aheadMs = TRACKER_CLOCK_AHEAD_MS) {
   return new Date(realMs + aheadMs).toISOString();
 }
 
+export function fmtSince(prevIso, iso) {
+  const start = Date.parse(prevIso);
+  const end = Date.parse(iso);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return '';
+  const sec = Math.round((end - start) / 1000);
+  if (sec < 60) return `+${sec} s`;
+  const min = Math.round(sec / 60);
+  if (min < 60) return `+${min} min`;
+  const hours = Math.floor(min / 60);
+  const rem = min % 60;
+  if (hours < 48) return rem ? `+${hours} h ${rem} min` : `+${hours} h`;
+  return `+${Math.round(hours / 24)} d`;
+}
+
+export function fmtFixStamp(iso, prevIso, aheadMs = TRACKER_CLOCK_AHEAD_MS) {
+  const when = gpsDate(iso, aheadMs);
+  const absolute = when
+    ? when.toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    })
+    : '—';
+  const gap = prevIso ? fmtSince(prevIso, iso) : '';
+  return gap ? `${absolute} · ${gap}` : absolute;
+}
+
 export function fmtTime(iso, aheadMs = TRACKER_CLOCK_AHEAD_MS) {
   const d = gpsDate(iso, aheadMs);
   if (!d) return '—';

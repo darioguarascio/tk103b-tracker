@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { fetchJson } from './api';
+import { fetchJson, fmtFixStamp } from './api';
 import { trackDirections, tripColor } from './geo';
 
 const MARKER_SIZE = 24;
@@ -328,7 +328,32 @@ function sameSpot(a, b) {
   return placeDistanceKm(a, b) < 0.02;
 }
 
-function drawSessions(layer, sessions, activeId, revealUntil, onSelect, current, replaying) {
+function addFixDots(layer, points, color, activePointId, clockAhead, onPick) {
+  points.forEach((point, index) => {
+    if (point?.lat == null || point?.lng == null) return;
+    const selected = activePointId != null && String(activePointId) === String(point.id);
+    const dot = L.circleMarker([Number(point.lat), Number(point.lng)], {
+      radius: selected ? 8 : 6,
+      color: '#ffffff',
+      weight: selected ? 3 : 2,
+      fillColor: color,
+      fillOpacity: 1,
+    });
+    const prev = index > 0 ? points[index - 1] : null;
+    dot.bindTooltip(fmtFixStamp(point.gps_time, prev?.gps_time, clockAhead), {
+      direction: 'top',
+      className: 'place-label',
+      opacity: 1,
+    });
+    dot.on('click', (event) => {
+      L.DomEvent.stopPropagation(event);
+      onPick?.(point);
+    });
+    dot.addTo(layer);
+  });
+}
+
+function drawSessions(layer, sessions, activeId, revealUntil, onSelect, current, replaying, onPickPoint, activePointId, clockAhead) {
   layer.clearLayers();
   const session = (sessions || []).find((s) => s.id === activeId);
   if (!session) return;
@@ -353,6 +378,10 @@ function drawSessions(layer, sessions, activeId, revealUntil, onSelect, current,
   const { traveled, rest } = splitRevealed(points, revealUntil);
   addLine(layer, rest, { color, weight: 3, opacity: 0.35 }, select);
   addLine(layer, traveled, { color, weight: 5, opacity: 0.95 }, select);
+  if (session.kind === 'raw') {
+    addFixDots(layer, points, color, activePointId, clockAhead, onPickPoint);
+    return;
+  }
   addDirectionArrows(layer, rest.length > 1 ? rest : [], color, 4);
   addDirectionArrows(layer, traveled, color, 6);
   if (!(replaying && sameSpot(points[0], current))) addEndpoint(layer, points[0], 'start', false);
@@ -373,6 +402,9 @@ export default function MapView({
   onUserMove,
   onRecenter,
   onSelectSession,
+  onSelectPoint,
+  activePointId,
+  clockAhead = 0,
 }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
@@ -384,11 +416,13 @@ export default function MapView({
   const followRef = useRef(false);
   const onUserMoveRef = useRef(onUserMove);
   const onSelectRef = useRef(onSelectSession);
+  const onSelectPointRef = useRef(onSelectPoint);
   const onSelectPlaceRef = useRef(onSelectPlace);
   const fittedTokenRef = useRef(0);
 
   onUserMoveRef.current = onUserMove;
   onSelectRef.current = onSelectSession;
+  onSelectPointRef.current = onSelectPoint;
   onSelectPlaceRef.current = onSelectPlace;
   const followPosition = followEnabled;
   followRef.current = followPosition;
@@ -473,8 +507,11 @@ export default function MapView({
       (id) => onSelectRef.current?.(id),
       current,
       revealUntil != null || current?.replaying,
+      (point) => onSelectPointRef.current?.(point),
+      activePointId,
+      clockAhead,
     );
-  }, [sessions, activeSessionId, revealUntil, places, current?.lat, current?.lng, current?.replaying]);
+  }, [sessions, activeSessionId, revealUntil, places, current?.lat, current?.lng, current?.replaying, activePointId, clockAhead]);
 
   useEffect(() => {
     const map = mapRef.current;

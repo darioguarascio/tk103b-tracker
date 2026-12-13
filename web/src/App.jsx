@@ -8,6 +8,7 @@ import {
   sortTrackersByLastSeen,
   fmtDuration,
   fmtKm,
+  fmtSince,
   fmtTime,
   gpsDate,
   liveUpdateFreshness,
@@ -685,8 +686,9 @@ function TripList({
             ? when.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
             : '—';
           const clock = when
-            ? when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            ? when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
             : '—';
+          const gap = prev ? fmtSince(prev.gps_time, point.gps_time) : '';
           const selected = focusId != null && String(focusId) === String(point.id);
           return (
             <div
@@ -701,7 +703,7 @@ function TripList({
                 onClick={() => onFocusPoint?.(point)}
               >
                 <span className="session-day">{day}</span>
-                <span className="session-span">{clock}</span>
+                <span className="session-span">{gap ? `${clock} · ${gap}` : clock}</span>
                 <span className="session-stats">
                   {[step, `${rows.length - revIndex} / ${rows.length}`].filter(Boolean).join(' · ')}
                 </span>
@@ -1105,7 +1107,7 @@ export default function App() {
     setTripsOpen(false);
   }, [sessions]);
 
-  const focusFix = useCallback((point) => {
+  const focusFix = useCallback((point, options = {}) => {
     if (!point) return;
     const raw = sessions.find((s) => s.kind === 'raw');
     pinLastKnownRef.current = false;
@@ -1116,12 +1118,14 @@ export default function App() {
     setReplaying(false);
     const idx = (raw?.points || []).findIndex((p) => String(p.id) === String(point.id));
     if (idx >= 0) setFrame(idx);
-    setFitRequest({
-      token: Date.now(),
-      mode: 'point',
-      lat: Number(point.lat),
-      lng: Number(point.lng),
-    });
+    if (!options.keepView) {
+      setFitRequest({
+        token: Date.now(),
+        mode: 'point',
+        lat: Number(point.lat),
+        lng: Number(point.lng),
+      });
+    }
   }, [sessions]);
 
   const setRaw = useCallback((value) => {
@@ -1495,6 +1499,9 @@ export default function App() {
             }}
             onRecenter={toggleFollow}
             onSelectSession={selectSession}
+            onSelectPoint={(point) => focusFix(point, { keepView: true })}
+            activePointId={focusPoint?.id}
+            clockAhead={clockAhead}
           />
         </div>
 
