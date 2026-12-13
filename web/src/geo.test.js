@@ -13,8 +13,10 @@ import {
   segmentTrack,
   trackDirections,
   fixAgeColor,
+  fixAgeEnds,
   fixAgeScale,
   neighborFixes,
+  replayTail,
   tripColor,
   DATE_WINDOWS,
   presetWindow,
@@ -238,6 +240,37 @@ describe('neighborFixes', () => {
     expect(neighborFixes(points, 2).map((p) => p.id)).toEqual([3, 4]);
     expect(neighborFixes(points, 3).map((p) => p.id)).toEqual([3, 4]);
     expect(neighborFixes(points, 1)).toEqual([]);
+  });
+});
+
+describe('fixAgeEnds', () => {
+  it('names the oldest and newest fix in the set', () => {
+    expect(fixAgeEnds([
+      { gps_time: '2026-12-11T08:00:00Z' },
+      { gps_time: '2026-12-09T08:00:00Z' },
+      { gps_time: 'not-a-time' },
+      { gps_time: '2026-12-13T08:00:00Z' },
+    ])).toEqual({
+      oldest: '2026-12-09T08:00:00Z',
+      newest: '2026-12-13T08:00:00Z',
+    });
+  });
+});
+
+describe('replayTail', () => {
+  const points = [
+    { id: 0, lat: 0, lng: 0 },
+    { id: 1, lat: null, lng: null },
+    { id: 2, lat: 2, lng: 2 },
+    { id: 3, lat: 3, lng: 3 },
+    { id: 4, lat: 4, lng: 4 },
+  ];
+
+  it('walks back from the selected fix and skips a hop with no position', () => {
+    expect(replayTail(points, 4, 4).map((seg) => [seg.hop, seg.from.id, seg.to.id])).toEqual([
+      [2, 2, 3],
+      [1, 3, 4],
+    ]);
   });
 });
 

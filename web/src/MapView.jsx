@@ -1,8 +1,17 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { fetchJson, fmtAgo, fmtFixStamp } from './api';
-import { fixAgeScale, trackDirections, tripColor } from './geo';
+import { fetchJson, fmtAgo, fmtFixStamp, fmtKm, fmtSince } from './api';
+import {
+  bearingDeg,
+  fixAgeScale,
+  NEXT_LINK,
+  PREV_LINK,
+  replayTail,
+  TAIL_HOPS,
+  trackDirections,
+  tripColor,
+} from './geo';
 
 const MARKER_SIZE = 24;
 const MARKER_SIZE_LIVE = 32;
@@ -172,6 +181,7 @@ function placeDistanceKm(a, b) {
 }
 
 const CLUSTER_PX = 44;
+const FIX_PILE_PX = 18;
 
 function clusterByPixel(items, radius) {
   const limit = radius * radius;
@@ -328,76 +338,204 @@ function sameSpot(a, b) {
   return placeDistanceKm(a, b) < 0.02;
 }
 
-const PREV_LINK = '#1d4ed8';
-const NEXT_LINK = '#ea580c';
+function hopLabel(from, to) {
+  const km = placeDistanceKm(from, to);
+  const dist = km >= 0.001 ? fmtKm(km) : '';
+  const gap = fmtSince(from.gps_time, to.gps_time);
+  return [dist, gap].filter(Boolean).join(' · ');
+}
 
-function addLinkSegment(layer, from, to, color) {
+function addLinkSegment(layer, from, to, color, opacity = 1, { label = '', arrow = false } = {}) {
   if (from?.lat == null || from?.lng == null || to?.lat == null || to?.lng == null) return;
+  if (placeDistanceKm(from, to) < 0.001) return;
   const latlngs = [[Number(from.lat), Number(from.lng)], [Number(to.lat), Number(to.lng)]];
   L.polyline(latlngs, {
     color: '#0f172a',
     weight: 8,
-    opacity: 0.9,
+    opacity: opacity * 0.9,
     lineCap: 'round',
     interactive: false,
   }).addTo(layer);
   L.polyline(latlngs, {
     color,
     weight: 5,
-    opacity: 1,
+    opacity,
     lineCap: 'round',
     interactive: false,
   }).addTo(layer);
+  const lat = (Number(from.lat) + Number(to.lat)) / 2;
+  const lng = (Number(from.lng) + Number(to.lng)) / 2;
+  if (arrow) {
+    L.marker([lat, lng], {
+      icon: arrowIcon(bearingDeg(from, to), color),
+      opacity,
+      interactive: false,
+      keyboard: false,
+    }).addTo(layer);
+  }
+  if (label) {
+    const anchor = L.marker([lat, lng], {
+      icon: L.divIcon({ className: 'hop-anchor', iconSize: [1, 1], iconAnchor: [0, 0] }),
+      interactive: false,
+      keyboard: false,
+      opacity: 0,
+    });
+    anchor.bindTooltip(label, {
+      permanent: true,
+      direction: 'top',
+      offset: [0, -10],
+      className: 'hop-label',
+      opacity: 1,
+    });
+    anchor.addTo(layer);
+  }
 }
 
-function addFixDots(layer, points, activePointId, clockAhead, onPick, revealUntil) {
+function createFixPileIcon(count, color) {
+  return L.divIcon({
+    className: 'car-marker place-marker place-cluster-marker',
+    html: `<span class="place-cluster fix-pile" style="background:${color}">${count}</span>`,
+    iconSize: [32, 32],
+    iconAnchor: [16, 16],
+  });
+}
+
+function addFixDot(layer, point, index, points, selectedIndex, colorOf, limit, clockAhead, onPick, at) {
+  const selected = index === selectedIndex;
+  const linkColor = index === selectedIndex - 1 ? PREV_LINK : (index === selectedIndex + 1 ? NEXT_LINK : null);
+  const when = Date.parse(point.gps_time);
+  const upcoming = limit != null && Number.isFinite(when) && when > limit;
+  const dot = L.circleMarker(at || [Number(point.lat), Number(point.lng)], {
+    radius: selected || linkColor ? 8 : 6,
+    color: '#ffffff',
+    weight: selected || linkColor ? 3 : 2,
+    fillColor: linkColor || colorOf(point),
+    fillOpacity: upcoming && !linkColor ? 0.28 : 1,
+    opacity: upcoming && !linkColor ? 0.4 : 1,
+  });
+  const prev = index > 0 ? points[index - 1] : null;
+  const ago = selected ? fmtAgo(point.gps_time, Date.now(), clockAhead) : '';
+  const stamp = fmtFixStamp(point.gps_time, prev?.gps_time, clockAhead);
+  dot.bindTooltip(ago ? `${stamp} · ${ago}` : stamp, {
+    direction: 'top',
+    className: 'place-label',
+    opacity: 1,
+  });
+  dot.on('click', (event) => {
+    L.DomEvent.stopPropagation(event);
+    onPick?.(point);
+  });
+  return { dot, selected, linkColor };
+}
+
+function addFixDots(layer, points, activePointId, clockAhead, onPick, revealUntil, map, spiderIds, onSpider) {
   const colorOf = fixAgeScale(points);
   const limit = revealUntil ? new Date(revealUntil).getTime() : null;
   const selectedIndex = points.findIndex((point) => (
     activePointId != null && String(point?.id) === String(activePointId)
   ));
   const selectedPoint = selectedIndex >= 0 ? points[selectedIndex] : null;
-  if (selectedPoint) {
-    addLinkSegment(layer, points[selectedIndex - 1], selectedPoint, PREV_LINK);
-    addLinkSegment(layer, selectedPoint, points[selectedIndex + 1], NEXT_LINK);
+  const pinned = new Set();
+  if (selectedIndex >= 0) {
+    for (let i = selectedIndex - TAIL_HOPS; i <= selectedIndex + 1; i += 1) {
+      if (i >= 0 && i < points.length) pinned.add(i);
+    }
+    for (const seg of replayTail(points, selectedIndex)) {
+      const full = seg.hop === 1;
+      const opacity = full ? 1 : Math.max(0.22, 1 - (seg.hop - 1) * 0.25);
+      addLinkSegment(layer, seg.from, seg.to, full ? PREV_LINK : '#475569', opacity, {
+        label: full ? hopLabel(seg.from, seg.to) : '',
+        arrow: full,
+      });
+    }
+    const next = points[selectedIndex + 1];
+    if (selectedPoint && next) {
+      addLinkSegment(layer, selectedPoint, next, NEXT_LINK, 1, {
+        label: hopLabel(selectedPoint, next),
+        arrow: true,
+      });
+    }
   }
+
   const selectedDots = [];
   const neighborDots = [];
+  const placeDot = (point, index, at) => {
+    const drawn = addFixDot(layer, point, index, points, selectedIndex, colorOf, limit, clockAhead, onPick, at);
+    if (drawn.selected) selectedDots.push(drawn.dot);
+    else if (drawn.linkColor) neighborDots.push(drawn.dot);
+    else drawn.dot.addTo(layer);
+  };
+
+  const open = new Set((spiderIds || []).map((id) => String(id)));
+  const loose = [];
+  const spider = [];
+  const pinnedDots = [];
   points.forEach((point, index) => {
     if (point?.lat == null || point?.lng == null) return;
-    const selected = index === selectedIndex;
-    const linkColor = index === selectedIndex - 1 ? PREV_LINK : (index === selectedIndex + 1 ? NEXT_LINK : null);
-    const at = Date.parse(point.gps_time);
-    const upcoming = limit != null && Number.isFinite(at) && at > limit;
-    const dot = L.circleMarker([Number(point.lat), Number(point.lng)], {
-      radius: selected || linkColor ? 8 : 6,
-      color: '#ffffff',
-      weight: selected || linkColor ? 3 : 2,
-      fillColor: linkColor || colorOf(point),
-      fillOpacity: upcoming && !linkColor ? 0.28 : 1,
-      opacity: upcoming && !linkColor ? 0.4 : 1,
-    });
-    const prev = index > 0 ? points[index - 1] : null;
-    const ago = selected ? fmtAgo(point.gps_time, Date.now(), clockAhead) : '';
-    const stamp = fmtFixStamp(point.gps_time, prev?.gps_time, clockAhead);
-    dot.bindTooltip(ago ? `${stamp} · ${ago}` : stamp, {
-      direction: 'top',
-      className: 'place-label',
-      opacity: 1,
-    });
-    dot.on('click', (event) => {
-      L.DomEvent.stopPropagation(event);
-      onPick?.(point);
-    });
-    if (selected) selectedDots.push(dot);
-    else if (linkColor) neighborDots.push(dot);
-    else dot.addTo(layer);
+    if (pinned.has(index) || !map) {
+      pinnedDots.push({ point, index });
+      return;
+    }
+    if (open.has(String(point.id))) spider.push({ point, index });
+    else loose.push({ point, index });
   });
+
+  if (map && spider.length) {
+    const lat = spider.reduce((sum, item) => sum + Number(item.point.lat), 0) / spider.length;
+    const lng = spider.reduce((sum, item) => sum + Number(item.point.lng), 0) / spider.length;
+    const laid = ringLatLngs(map, lat, lng, spider.length);
+    const origin = L.latLng(lat, lng);
+    spider.forEach((item, index) => {
+      const at = laid[index];
+      L.polyline([origin, at], {
+        color: '#8b9cb3',
+        weight: 1,
+        opacity: 0.85,
+        interactive: false,
+      }).addTo(layer);
+      placeDot(item.point, item.index, [at.lat, at.lng]);
+    });
+  }
+
+  if (map && loose.length) {
+    const projected = loose.map((item) => {
+      const xy = map.latLngToLayerPoint([item.point.lat, item.point.lng]);
+      return { ...item, x: xy.x, y: xy.y };
+    });
+    for (const group of clusterByPixel(projected, FIX_PILE_PX)) {
+      if (group.items.length === 1) {
+        placeDot(group.items[0].point, group.items[0].index);
+        continue;
+      }
+      const members = group.items.map((item) => item.point);
+      const x = group.items.reduce((sum, item) => sum + item.x, 0) / group.items.length;
+      const y = group.items.reduce((sum, item) => sum + item.y, 0) / group.items.length;
+      const at = map.layerPointToLatLng([x, y]);
+      const newest = members[members.length - 1];
+      const marker = L.marker(at, {
+        icon: createFixPileIcon(members.length, colorOf(newest)),
+        keyboard: true,
+        zIndexOffset: 300,
+      });
+      marker.bindTooltip(`${members.length} fixes`, {
+        direction: 'top',
+        className: 'place-label',
+        opacity: 1,
+      });
+      marker.on('click', (event) => {
+        L.DomEvent.stopPropagation(event);
+        openCluster(map, members, onSpider);
+      });
+      marker.addTo(layer);
+    }
+  }
+
+  pinnedDots.forEach((item) => placeDot(item.point, item.index));
   neighborDots.forEach((dot) => dot.addTo(layer));
   selectedDots.forEach((dot) => dot.addTo(layer));
 }
 
-function drawSessions(layer, sessions, activeId, revealUntil, onSelect, current, replaying, onPickPoint, activePointId, clockAhead) {
+function drawSessions(layer, sessions, activeId, revealUntil, onSelect, current, replaying, onPickPoint, activePointId, clockAhead, map, spiderIds, onSpider) {
   layer.clearLayers();
   const session = (sessions || []).find((s) => s.id === activeId);
   if (!session) return;
@@ -405,7 +543,7 @@ function drawSessions(layer, sessions, activeId, revealUntil, onSelect, current,
   const select = () => onSelect?.(session.id);
   const points = session.points || [];
   if (session.kind === 'raw') {
-    addFixDots(layer, points, activePointId, clockAhead, onPickPoint, revealUntil);
+    addFixDots(layer, points, activePointId, clockAhead, onPickPoint, revealUntil, map, spiderIds, onSpider);
     return;
   }
   if (session.kind === 'park') {
@@ -455,6 +593,7 @@ export default function MapView({
   const trackLayerRef = useRef(null);
   const placesLayerRef = useRef(null);
   const spiderRef = useRef(null);
+  const fixSpiderRef = useRef(null);
   const markerRef = useRef(null);
   const suppressPanRef = useRef(false);
   const followRef = useRef(false);
@@ -537,24 +676,40 @@ export default function MapView({
   }, []);
 
   useEffect(() => {
+    const map = mapRef.current;
     const trackLayer = trackLayerRef.current;
-    if (!trackLayer) return;
-    if (places) {
-      trackLayer.clearLayers();
-      return;
-    }
-    drawSessions(
-      trackLayer,
-      sessions,
-      activeSessionId,
-      revealUntil,
-      (id) => onSelectRef.current?.(id),
-      current,
-      revealUntil != null || current?.replaying,
-      (point) => onSelectPointRef.current?.(point),
-      activePointId,
-      clockAhead,
-    );
+    if (!map || !trackLayer) return undefined;
+    const draw = () => {
+      if (places) {
+        trackLayer.clearLayers();
+        return;
+      }
+      drawSessions(
+        trackLayer,
+        sessions,
+        activeSessionId,
+        revealUntil,
+        (id) => onSelectRef.current?.(id),
+        current,
+        revealUntil != null || current?.replaying,
+        (point) => onSelectPointRef.current?.(point),
+        activePointId,
+        clockAhead,
+        map,
+        fixSpiderRef.current,
+        (members) => {
+          fixSpiderRef.current = members.map((member) => member.id);
+          draw();
+        },
+      );
+    };
+    draw();
+    const onZoom = () => {
+      fixSpiderRef.current = null;
+      draw();
+    };
+    map.on('zoomend', onZoom);
+    return () => map.off('zoomend', onZoom);
   }, [sessions, activeSessionId, revealUntil, places, current?.lat, current?.lng, current?.replaying, activePointId, clockAhead]);
 
   useEffect(() => {

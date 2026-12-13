@@ -293,10 +293,46 @@ export function tripColor(session) {
   return TRIP_COLORS[slot % TRIP_COLORS.length];
 }
 
+export const PREV_LINK = '#1d4ed8';
+export const NEXT_LINK = '#ea580c';
+export const TAIL_HOPS = 4;
+
 export function fixAgeColor(t) {
   const x = Math.min(1, Math.max(0, Number(t) || 0));
   const hue = Math.round(222 * (1 - x));
   return `hsl(${hue} 78% 46%)`;
+}
+
+export function fixAgeEnds(points) {
+  let min = Infinity;
+  let max = -Infinity;
+  let oldest = null;
+  let newest = null;
+  for (const point of points || []) {
+    const t = Date.parse(point?.gps_time);
+    if (!Number.isFinite(t)) continue;
+    if (t < min) {
+      min = t;
+      oldest = point.gps_time;
+    }
+    if (t > max) {
+      max = t;
+      newest = point.gps_time;
+    }
+  }
+  return { oldest, newest };
+}
+
+export function replayTail(points, index, hops = TAIL_HOPS) {
+  const out = [];
+  if (!points || index < 0) return out;
+  for (let hop = hops; hop >= 1; hop -= 1) {
+    const from = points[index - hop];
+    const to = points[index - hop + 1];
+    if (from?.lat == null || from?.lng == null || to?.lat == null || to?.lng == null) continue;
+    out.push({ from, to, hop });
+  }
+  return out;
 }
 
 export function neighborFixes(points, index) {

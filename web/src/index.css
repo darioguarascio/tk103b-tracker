@@ -800,6 +800,20 @@ html, body, #root {
   border: none;
 }
 
+.leaflet-tooltip.hop-label {
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  white-space: nowrap;
+  padding: 2px 6px;
+  font-size: 11px;
+  font-weight: 700;
+}
+.hop-anchor { background: transparent; border: none; }
+.fix-pile {
+  width: 32px;
+  height: 32px;
+  font-size: 13px;
+}
 .place-cluster {
   display: flex;
   align-items: center;

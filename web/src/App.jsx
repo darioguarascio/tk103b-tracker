@@ -31,7 +31,10 @@ import {
   batteryTripText,
   extendSessions,
   fixAgeScale,
+  fixAgeEnds,
   haversineKm,
+  NEXT_LINK,
+  PREV_LINK,
   panBatteryWindow,
   zoomBatteryWindow,
   tripColor,
@@ -585,6 +588,17 @@ function BatteryChart({ samples, clockAhead = 0 }) {
   );
 }
 
+function fmtAgeEnd(iso, aheadMs) {
+  const when = gpsDate(iso, aheadMs);
+  if (!when) return '';
+  return when.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
 function fmtStep(km) {
   if (!Number.isFinite(km) || km <= 0) return '';
   if (km < 1) return `${Math.round(km * 1000)} m`;
@@ -622,6 +636,9 @@ function TripList({
   const listed = [...sessions].reverse();
   const rawSession = raw && listed.length === 1 && listed[0].kind === 'raw' ? listed[0] : null;
   const pointColor = rawSession ? fixAgeScale(rawSession.points) : null;
+  const focusIndex = rawSession && focusId != null
+    ? rawSession.points.findIndex((p) => String(p.id) === String(focusId))
+    : -1;
   const noun = raw ? 'Points' : (kind === 'itag' ? 'Sightings' : 'Trips');
   const count = rawSession ? rawSession.points.length : listed.length;
   const samePlaceM = Math.round(ITAG_SAME_PLACE_KM * 1000);
@@ -702,7 +719,11 @@ function TripList({
               key={point.id ?? index}
               ref={selected ? pointRowRef : null}
               className={`session-block ${selected ? 'selected' : ''}`}
-              style={{ borderRightColor: pointColor(point) }}
+              style={{
+                borderRightColor: index === focusIndex - 1
+                  ? PREV_LINK
+                  : (index === focusIndex + 1 ? NEXT_LINK : pointColor(point)),
+              }}
             >
               <button
                 type="button"
@@ -1278,6 +1299,10 @@ export default function App() {
   const listedTrips = [...sessions].reverse();
   const tripIndex = listedTrips.findIndex((s) => s.id === selectedSessionId);
   const rawList = rawPoints && selected?.kind === 'raw' ? (selected.points || []) : null;
+  const ageEnds = rawList ? fixAgeEnds(rawList) : null;
+  const ageSpan = ageEnds?.oldest && ageEnds?.newest
+    ? `${fmtAgeEnd(ageEnds.oldest, clockAhead)} → ${fmtAgeEnd(ageEnds.newest, clockAhead)}`
+    : 'Older to newer';
   const focusIndex = rawList ? rawList.findIndex((p) => String(p.id) === String(focusPoint?.id)) : -1;
   const goTrip = (delta) => {
     if (rawList?.length) {
@@ -1478,7 +1503,7 @@ export default function App() {
               </>
             ) : rawList ? (
               <>
-                <span><i className="swatch swatch-age" /> Older to newer</span>
+                <span><i className="swatch swatch-age" /> {ageSpan}</span>
                 <span><i className="swatch swatch-prev" /> Previous</span>
                 <span><i className="swatch swatch-next" /> Next</span>
               </>
