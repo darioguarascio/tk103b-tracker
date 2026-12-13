@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { fetchJson, fmtFixStamp } from './api';
+import { fetchJson, fmtAgo, fmtFixStamp } from './api';
 import { trackDirections, tripColor } from './geo';
 
 const MARKER_SIZE = 24;
@@ -340,7 +340,9 @@ function addFixDots(layer, points, color, activePointId, clockAhead, onPick) {
       fillOpacity: 1,
     });
     const prev = index > 0 ? points[index - 1] : null;
-    dot.bindTooltip(fmtFixStamp(point.gps_time, prev?.gps_time, clockAhead), {
+    const ago = selected ? fmtAgo(point.gps_time, Date.now(), clockAhead) : '';
+    const stamp = fmtFixStamp(point.gps_time, prev?.gps_time, clockAhead);
+    dot.bindTooltip(ago ? `${stamp} · ${ago}` : stamp, {
       direction: 'top',
       className: 'place-label',
       opacity: 1,

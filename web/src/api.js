@@ -223,6 +223,30 @@ export function fleetTrackers(trackers, { query = '', kind = '', sort = 'seen' }
   return sortTrackersByLastSeen(rows);
 }
 
+function agoWords(sec) {
+  if (sec < 60) return 'just now';
+  const min = Math.floor(sec / 60);
+  if (min < 60) return min === 1 ? '1 minute ago' : `${min} minutes ago`;
+  const hours = Math.floor(min / 60);
+  if (hours < 24) return hours === 1 ? '1 hour ago' : `${hours} hours ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 14) return days === 1 ? '1 day ago' : `${days} days ago`;
+  const weeks = Math.floor(days / 7);
+  if (days < 60) return weeks === 1 ? '1 week ago' : `${weeks} weeks ago`;
+  const months = Math.floor(days / 30);
+  if (days < 365) return months === 1 ? '1 month ago' : `${months} months ago`;
+  const years = Math.floor(days / 365);
+  return years === 1 ? '1 year ago' : `${years} years ago`;
+}
+
+export function fmtAgo(iso, nowMs = Date.now(), aheadMs = TRACKER_CLOCK_AHEAD_MS) {
+  const at = gpsDate(iso, aheadMs);
+  if (!at) return '';
+  let sec = Math.floor((nowMs - at.getTime()) / 1000);
+  if (sec < 0) sec = 0;
+  return agoWords(sec);
+}
+
 export function fmtSeen(iso, nowMs = Date.now(), aheadMs = TRACKER_CLOCK_AHEAD_MS) {
   const at = gpsDate(iso, aheadMs);
   if (!at) return '—';

@@ -3,6 +3,7 @@ import MapView from './MapView';
 import {
   TRACKER_CLOCK_AHEAD_MS,
   fetchJson,
+  fmtAgo,
   fmtSeen,
   fleetTrackers,
   sortTrackersByLastSeen,
@@ -609,6 +610,7 @@ function TripList({
   applyDateWindow,
   onUserRange,
   loading,
+  nowMs,
 }) {
   const pointRowRef = useRef(null);
   useEffect(() => {
@@ -692,6 +694,7 @@ function TripList({
             : '—';
           const gap = prev ? fmtSince(prev.gps_time, point.gps_time) : '';
           const selected = focusId != null && String(focusId) === String(point.id);
+          const ago = selected ? fmtAgo(point.gps_time, nowMs, clockAhead) : '';
           return (
             <div
               key={point.id ?? index}
@@ -707,7 +710,7 @@ function TripList({
                 <span className="session-day">{day}</span>
                 <span className="session-span">{gap ? `${clock} · ${gap}` : clock}</span>
                 <span className="session-stats">
-                  {[step, `${rows.length - revIndex} / ${rows.length}`].filter(Boolean).join(' · ')}
+                  {[step, `${rows.length - revIndex} / ${rows.length}`, ago].filter(Boolean).join(' · ')}
                 </span>
               </button>
             </div>
@@ -1254,6 +1257,7 @@ export default function App() {
     applyDateWindow,
     onUserRange: releaseLastKnownPin,
     loading,
+    nowMs: liveTick,
   };
 
   useEffect(() => {
@@ -1530,7 +1534,10 @@ export default function App() {
               )}
               <span className="trip-pager-when">
                 {rawList
-                  ? fmtTime((focusPoint || rawList[rawList.length - 1])?.gps_time, clockAhead)
+                  ? [
+                    fmtTime((focusPoint || rawList[rawList.length - 1])?.gps_time, clockAhead),
+                    fmtAgo((focusPoint || rawList[rawList.length - 1])?.gps_time, liveTick, clockAhead),
+                  ].filter(Boolean).join(' · ')
                   : (selectedWhen ? `${selectedWhen.day} ${selectedWhen.span}` : 'Trip')}
               </span>
               <span className="trip-pager-count">
@@ -1642,7 +1649,12 @@ export default function App() {
                   }}
                 />
                 <span className="stat frame-counter">
-                  {replayPoint ? fmtTime(replayPoint.gps_time, clockAhead) : ''}
+                  {replayPoint
+                    ? [
+                      fmtTime(replayPoint.gps_time, clockAhead),
+                      fmtAgo(replayPoint.gps_time, liveTick, clockAhead),
+                    ].filter(Boolean).join(' · ')
+                    : ''}
                   {' · '}
                   {replayIndex + 1} / {replayPoints.length}
                 </span>

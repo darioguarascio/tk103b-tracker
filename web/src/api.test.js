@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   eventColor,
   fmtAge,
+  fmtAgo,
   fmtSeen,
   fleetTrackers,
   sortTrackersByLastSeen,
@@ -35,6 +36,26 @@ describe('fmtAge', () => {
 
   it('handles missing value', () => {
     expect(fmtAge(null, now)).toBe('—');
+  });
+});
+
+describe('fmtAgo', () => {
+  const now = Date.parse('2026-12-13T08:00:00Z');
+
+  it('says how long ago a fix was', () => {
+    expect(fmtAgo('2026-12-09T08:00:00Z', now, 0)).toBe('4 days ago');
+    expect(fmtAgo('2026-12-13T07:24:00Z', now, 0)).toBe('36 minutes ago');
+    expect(fmtAgo('2026-12-12T08:00:00Z', now, 0)).toBe('1 day ago');
+    expect(fmtAgo('2026-12-13T07:59:30Z', now, 0)).toBe('just now');
+  });
+
+  it('applies the tracker clock offset', () => {
+    const stored = new Date(Date.parse('2026-12-09T08:00:00Z') + 2 * 60 * 60 * 1000).toISOString();
+    expect(fmtAgo(stored, now)).toBe('4 days ago');
+  });
+
+  it('returns nothing when the time is missing', () => {
+    expect(fmtAgo(null, now)).toBe('');
   });
 });
 
