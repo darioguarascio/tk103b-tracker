@@ -86,11 +86,13 @@ const BUILD_VERSION = import.meta.env.VITE_APP_VERSION || 'dev';
 
 function pointInRange(gpsTime, from, to, aheadMs) {
   const at = gpsDate(gpsTime, aheadMs);
+  if (!at) return false;
+  const t = at.getTime();
   const start = from ? new Date(fromInputValue(from)).getTime() : NaN;
   const end = to ? new Date(fromInputValue(to)).getTime() : NaN;
-  if (!at || !Number.isFinite(start) || !Number.isFinite(end)) return false;
-  const t = at.getTime();
-  return t >= start && t <= end;
+  if (Number.isFinite(start) && t < start) return false;
+  if (Number.isFinite(end) && t > end) return false;
+  return Number.isFinite(start) || Number.isFinite(end);
 }
 
 function pathSession(list) {
@@ -835,7 +837,7 @@ export default function App() {
       if (!preset && rangeRef.current.from) return;
       const days = preset?.all ? null : (preset?.days ?? 7);
       const { start, end } = presetWindow(days, minReal?.toISOString());
-      setFrom(toInputValue(start.toISOString()));
+      setFrom(preset?.all ? '' : toInputValue(start.toISOString()));
       setTo(toInputValue(end.toISOString()));
       if (!preset) setDateWindow('1w');
     }).catch(console.error);
@@ -854,15 +856,14 @@ export default function App() {
   }, []);
 
   const loadData = useCallback(async () => {
-    if (overview || !trackerId || !from || !to) return;
+    if (overview || !trackerId || !to) return;
+    if (!from && dateWindow !== 'all') return;
     const gen = ++loadGen.current;
     setLoading(true);
     try {
-      const qs = new URLSearchParams({
-        tracker_id: trackerId,
-        from: storedIso(new Date(fromInputValue(from)).getTime(), clockAhead),
-        to: storedIso(new Date(fromInputValue(to)).getTime(), clockAhead),
-      });
+      const qs = new URLSearchParams({ tracker_id: trackerId });
+      if (from) qs.set('from', storedIso(new Date(fromInputValue(from)).getTime(), clockAhead));
+      qs.set('to', storedIso(new Date(fromInputValue(to)).getTime(), clockAhead));
       if (trackerKind === 'itag' && rawPoints) qs.set('raw', '1');
       const data = await fetchJson(`/api/sessions?${qs}`);
       if (gen !== loadGen.current) return;
@@ -877,7 +878,7 @@ export default function App() {
     } finally {
       if (gen === loadGen.current) setLoading(false);
     }
-  }, [overview, trackerId, from, to, applySessionPayload, clockAhead, trackerKind, rawPoints]);
+  }, [overview, trackerId, from, to, dateWindow, applySessionPayload, clockAhead, trackerKind, rawPoints]);
 
   useEffect(() => {
     loadData();
@@ -1137,7 +1138,7 @@ export default function App() {
     pinLastKnownRef.current = false;
     const minReal = gpsDate(dbRange?.min_time, clockAhead);
     const { start, end } = presetWindow(days, minReal?.toISOString());
-    setFrom(toInputValue(start.toISOString()));
+    setFrom(days == null ? '' : toInputValue(start.toISOString()));
     setTo(toInputValue(end.toISOString()));
     setDateWindow(id);
   };
