@@ -36,7 +36,9 @@ import {
   haversineKm,
   NEXT_LINK,
   PREV_LINK,
+  PARK_COLOR,
   panBatteryWindow,
+  sessionVisible,
   zoomBatteryWindow,
   tripColor,
   presetWindow,
@@ -670,6 +672,8 @@ function TripList({
   onUserRange,
   loading,
   nowMs,
+  kindFilter,
+  setKindFilter,
 }) {
   const pointRowRef = useRef(null);
   useEffect(() => {
@@ -677,7 +681,7 @@ function TripList({
     if (!row || row.getClientRects().length === 0) return;
     row.scrollIntoView({ block: 'nearest' });
   }, [focusId]);
-  const listed = [...sessions].reverse();
+  const listed = [...sessions].reverse().filter((session) => raw || sessionVisible(session, kindFilter));
   const rawSession = raw && listed.length === 1 && listed[0].kind === 'raw' ? listed[0] : null;
   const pointColor = rawSession ? fixAgeScale(rawSession.points) : null;
   const chargeHistory = kind === 'itag' ? [] : batteryHistory(sessions);
@@ -715,6 +719,16 @@ function TripList({
             <select value={raw ? 'raw' : 'grouped'} onChange={(e) => setRaw(e.target.value === 'raw')}>
               <option value="grouped">Stops</option>
               <option value="raw">All points</option>
+            </select>
+          </label>
+        )}
+        {!raw && (
+          <label>
+            Kind
+            <select value={kindFilter} onChange={(e) => setKindFilter(e.target.value)} aria-label="Kind">
+              <option value="all">All</option>
+              <option value="trip">Trips</option>
+              <option value="park">Parked</option>
             </select>
           </label>
         )}
@@ -787,7 +801,7 @@ function TripList({
         })}
         {!rawSession && listed.map((session) => {
           const when = sessionWhen(session, clockAhead);
-          const color = tripColor(session);
+          const color = session.kind === 'park' ? PARK_COLOR : tripColor(session);
           const charge = selectedId === session.id ? batterySeries(session) : [];
           return (
             <div
@@ -819,7 +833,13 @@ function TripList({
           );
         })}
         {count === 0 && (
-          <div className="event-item empty-trip">{raw ? 'No fixes in this range.' : 'No trips in this range.'}</div>
+          <div className="event-item empty-trip">
+            {raw
+              ? 'No fixes in this range.'
+              : kindFilter === 'park'
+                ? 'No parked stops in this range.'
+                : 'No trips in this range.'}
+          </div>
         )}
       </div>
     </>
@@ -837,6 +857,7 @@ export default function App() {
   const [truncated, setTruncated] = useState(false);
   const [loading, setLoading] = useState(false);
   const [dateWindow, setDateWindow] = useState('1w');
+  const [kindFilter, setKindFilter] = useState('all');
   const [selectedSessionId, setSelectedSessionId] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [tripsOpen, setTripsOpen] = useState(false);
@@ -1119,6 +1140,7 @@ export default function App() {
       sessionsRef.current = [];
       setSessions([]);
       setSelectedSessionId(null);
+      setKindFilter('all');
       setLatestFix(null);
       setFitRequest({ token: Date.now(), mode: 'fleet' });
       return;
@@ -1131,6 +1153,7 @@ export default function App() {
     sessionsRef.current = [];
     setSessions([]);
     setSelectedSessionId(null);
+    setKindFilter('all');
     const lat = Number(tracker?.lat);
     const lng = Number(tracker?.lng);
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
@@ -1327,6 +1350,8 @@ export default function App() {
     onUserRange: releaseLastKnownPin,
     loading,
     nowMs: liveTick,
+    kindFilter,
+    setKindFilter,
   };
 
   useEffect(() => {
@@ -1342,7 +1367,9 @@ export default function App() {
     ? replayPoint
     : ((focusPoint && selected?.kind === 'raw') ? focusPoint : (parkedFix || latestFix));
   const markerLive = !replaying && !parkedFix && !(focusPoint && selected?.kind === 'raw');
-  const listedTrips = [...sessions].reverse();
+  const listedTrips = [...sessions].reverse().filter((session) => (
+    rawPoints ? session.kind === 'raw' : sessionVisible(session, kindFilter)
+  ));
   const tripIndex = listedTrips.findIndex((s) => s.id === selectedSessionId);
   const rawList = rawPoints && selected?.kind === 'raw' ? (selected.points || []) : null;
   const ageEnds = rawList ? fixAgeEnds(rawList) : null;
@@ -1614,7 +1641,11 @@ export default function App() {
               {selected && (
                 <i
                   className="session-swatch"
-                  style={{ background: rawList ? fixAgeScale(rawList)(focusPoint || rawList[rawList.length - 1]) : tripColor(selected) }}
+                  style={{
+                    background: rawList
+                      ? fixAgeScale(rawList)(focusPoint || rawList[rawList.length - 1])
+                      : (selected.kind === 'park' ? PARK_COLOR : tripColor(selected)),
+                  }}
                 />
               )}
               <span className="trip-pager-when">

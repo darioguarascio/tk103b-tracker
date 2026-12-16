@@ -516,6 +516,7 @@ html, body, #root {
   border-bottom: 1px solid var(--border);
   border-right: 4px solid transparent;
 }
+.session-block.park:not(.selected) { background: rgba(100, 116, 139, 0.16); }
 .session-block.selected { background: rgba(29, 78, 216, 0.18); }
 
 .session-item {

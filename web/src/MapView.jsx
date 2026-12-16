@@ -10,6 +10,7 @@ import {
   replayTail,
   TAIL_HOPS,
   trackDirections,
+  PARK_COLOR,
   tripColor,
 } from './geo';
 
@@ -556,7 +557,7 @@ function drawSessions(layer, sessions, activeId, revealUntil, onSelect, current,
       radius: 8,
       color: '#ffffff',
       weight: 2,
-      fillColor: '#64748b',
+      fillColor: PARK_COLOR,
       fillOpacity: 1,
     }).bindTooltip('Parked', { direction: 'top' }).addTo(layer);
     return;

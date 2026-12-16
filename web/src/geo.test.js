@@ -18,6 +18,7 @@ import {
   fixAgeScale,
   neighborFixes,
   replayTail,
+  sessionVisible,
   tripColor,
   DATE_WINDOWS,
   presetWindow,
@@ -287,6 +288,20 @@ describe('fixAgeColor', () => {
     expect(color({ gps_time: '2026-12-09T08:00:00Z' })).toBe('hsl(222 78% 46%)');
     expect(color({ gps_time: '2026-12-13T08:00:00Z' })).toBe('hsl(0 78% 46%)');
     expect(color({ gps_time: '2026-12-11T08:00:00Z' })).not.toBe(color({ gps_time: '2026-12-09T08:00:00Z' }));
+  });
+});
+
+describe('sessionVisible', () => {
+  it('keeps parked stops and trips apart', () => {
+    const park = { kind: 'park' };
+    const trip = { kind: 'trip' };
+    expect(sessionVisible(park, 'all')).toBe(true);
+    expect(sessionVisible(trip, 'all')).toBe(true);
+    expect(sessionVisible(park, 'park')).toBe(true);
+    expect(sessionVisible(trip, 'park')).toBe(false);
+    expect(sessionVisible(trip, 'trip')).toBe(true);
+    expect(sessionVisible(park, 'trip')).toBe(false);
+    expect(sessionVisible({ kind: 'raw' }, 'all')).toBe(false);
   });
 });
 

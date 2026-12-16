@@ -300,6 +300,14 @@ export function batteryTripText(session) {
   return `${text} · ${pct(used / km)}%/km`;
 }
 
+export const PARK_COLOR = '#64748b';
+
+export function sessionVisible(session, filter) {
+  if (filter === 'park') return session?.kind === 'park';
+  if (filter === 'trip') return session?.kind !== 'park' && session?.kind !== 'raw';
+  return session?.kind !== 'raw';
+}
+
 export const TRIP_COLORS = [
   '#2563eb',
   '#db2777',
