@@ -4,6 +4,7 @@ import {
   isStationaryMove,
   advancePlaybackFrame,
   bearingDeg,
+  batteryHistory,
   batterySeries,
   batteryTripText,
   panBatteryWindow,
@@ -307,6 +308,27 @@ describe('battery chart window', () => {
     const held = panBatteryWindow({ lo: 0.8, hi: 1 }, 0.1);
     expect(held.lo).toBeCloseTo(0.8);
     expect(held.hi).toBeCloseTo(1);
+  });
+});
+
+describe('batteryHistory', () => {
+  it('joins ride and parked readings in time and drops a repeated sample', () => {
+    expect(batteryHistory([
+      {
+        kind: 'park',
+        batteries: [
+          { gps_time: '2026-12-09T18:00:00.000Z', battery: 40 },
+          { gps_time: '2026-12-09T19:00:00.000Z', battery: 70 },
+        ],
+      },
+      {
+        batteries: [
+          { gps_time: '2026-12-09T12:00:00.000Z', battery: 80 },
+          { gps_time: '2026-12-09T12:00:00.000Z', battery: 80 },
+          { gps_time: '2026-12-09T12:10:00.000Z', battery: 70 },
+        ],
+      },
+    ]).map((sample) => sample.battery)).toEqual([80, 70, 40, 70]);
   });
 });
 

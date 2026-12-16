@@ -104,6 +104,17 @@ test('buildSessions groups a parked cluster as one stop', () => {
   assert.equal(sessions[0].points.length, 1);
 });
 
+test('a parked stop keeps each battery reading', () => {
+  const sessions = buildSessions([
+    { ...point(1, '2026-01-01T10:00:00Z', 45, 9, 0), battery: 40 },
+    { ...point(2, '2026-01-01T10:10:00Z', 45, 9, 0), battery: 55 },
+    { ...point(3, '2026-01-01T11:00:00Z', 45, 9, 0), battery: 80 },
+  ]);
+  assert.equal(sessions.length, 1);
+  assert.equal(sessions[0].kind, 'park');
+  assert.deepEqual(sessions[0].batteries.map((sample) => sample.battery), [40, 55, 80]);
+});
+
 test('buildSessions keeps a drive and the parking after it', () => {
   const sessions = buildSessions([
     point(1, '2026-01-01T10:00:00Z', 45, 9),

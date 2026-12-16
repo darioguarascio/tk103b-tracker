@@ -221,6 +221,7 @@ function buildSessions(points, { gapMs = SESSION_GAP_MS, allowShort = false, ste
     const origin = batch[0];
     const endPoint = batch[batch.length - 1];
     const endIso = lastAt || toIso(endPoint.gps_time);
+    const series = batterySamples(readings);
     const prev = sessions[sessions.length - 1];
     const prevPoint = prev?.points?.[0];
     if (prev?.kind === 'park' && prevPoint && haversineKm(prevPoint, origin) < MIN_TRIP_KM) {
@@ -230,6 +231,7 @@ function buildSessions(points, { gapMs = SESSION_GAP_MS, allowShort = false, ste
       prev.count_end = endIso;
       prev.duration_s = Math.max(0, Math.round((timeMs({ gps_time: endIso }) - timeMs({ gps_time: prev.start })) / 1000));
       prev.point_count += collected;
+      if (series.length) prev.batteries = batterySamples([...(prev.batteries || []), ...series]);
       return;
     }
     const count = Number(collected);
@@ -244,6 +246,7 @@ function buildSessions(points, { gapMs = SESSION_GAP_MS, allowShort = false, ste
       point_count: count,
       count_end: endIso,
       points: [publicPoint(origin)],
+      ...(series.length ? { batteries: series } : {}),
     });
   };
 
@@ -287,6 +290,7 @@ function buildSessions(points, { gapMs = SESSION_GAP_MS, allowShort = false, ste
       if (stayed) {
         collected += 1;
         lastAt = toIso(point.gps_time);
+        readings.push(point);
         continue;
       }
       flush();

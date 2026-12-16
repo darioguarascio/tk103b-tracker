@@ -27,6 +27,7 @@ import {
   DATE_WINDOWS,
   advancePlaybackFrame,
   ITAG_SAME_PLACE_KM,
+  batteryHistory,
   batterySeries,
   batteryTripText,
   extendSessions,
@@ -374,6 +375,49 @@ function chartWhen(iso, clockAhead) {
   });
 }
 
+function batteryTone(level) {
+  return level >= 60 ? 'good' : level >= 30 ? 'mid' : 'low';
+}
+
+function BatteryBars({ samples, clockAhead = 0 }) {
+  const [hover, setHover] = useState(null);
+  const active = hover == null ? null : samples[hover];
+  const first = samples[0];
+  const last = samples[samples.length - 1];
+  const readout = active
+    ? `${chartPct(active.battery)}% · ${chartWhen(active.gps_time, clockAhead)}`
+    : `${chartPct(first.battery)}% → ${chartPct(last.battery)}%`;
+  return (
+    <div className="battery-bars">
+      <div className="battery-bars-head">
+        <span>Battery</span>
+        <span>{chartWhen(first.gps_time, clockAhead)} → {chartWhen(last.gps_time, clockAhead)}</span>
+      </div>
+      <div
+        className="battery-bars-plot"
+        role="img"
+        aria-label={`Battery ${readout}`}
+        onPointerLeave={() => setHover(null)}
+      >
+        {samples.map((sample, index) => (
+          <button
+            key={`${sample.gps_time}-${index}`}
+            type="button"
+            className={`battery-bar battery-${batteryTone(sample.battery)}${hover === index ? ' on' : ''}`}
+            style={{ height: `${Math.max(8, sample.battery)}%` }}
+            aria-label={`${chartPct(sample.battery)}% at ${chartWhen(sample.gps_time, clockAhead)}`}
+            onPointerEnter={() => setHover(index)}
+            onPointerDown={() => setHover(index)}
+            onFocus={() => setHover(index)}
+            onBlur={() => setHover((current) => (current === index ? null : current))}
+          />
+        ))}
+      </div>
+      <p className="battery-bars-readout">{readout}</p>
+    </div>
+  );
+}
+
 function BatteryChart({ samples, clockAhead = 0 }) {
   const width = 280;
   const height = 72;
@@ -636,6 +680,7 @@ function TripList({
   const listed = [...sessions].reverse();
   const rawSession = raw && listed.length === 1 && listed[0].kind === 'raw' ? listed[0] : null;
   const pointColor = rawSession ? fixAgeScale(rawSession.points) : null;
+  const chargeHistory = kind === 'itag' ? [] : batteryHistory(sessions);
   const focusIndex = rawSession && focusId != null
     ? rawSession.points.findIndex((p) => String(p.id) === String(focusId))
     : -1;
@@ -699,6 +744,7 @@ function TripList({
       {truncated && (
         <p className="sidebar-summary">This range is too large. Narrow the dates to see every trip.</p>
       )}
+      {chargeHistory.length >= 2 && <BatteryBars samples={chargeHistory} clockAhead={clockAhead} />}
       <div className="event-list">
         {rawSession && [...rawSession.points].reverse().map((point, revIndex, rows) => {
           const index = rawSession.points.length - 1 - revIndex;
@@ -1319,6 +1365,7 @@ export default function App() {
     ? mapsDirectionsUrl(latestFix.lat, latestFix.lng)
     : mapsDirectionsUrl(gpsTracker?.lat, gpsTracker?.lng);
   const charge = selected ? batterySeries(selected) : [];
+  const chargeHistory = trackerKind === 'itag' ? [] : batteryHistory(sessions);
   const liveExtra = selected
     ? (selected.kind === 'park'
       ? `Parked ${fmtDuration(selected.duration_s)}`
@@ -1485,7 +1532,9 @@ export default function App() {
                   {niuFacts(selectedTracker) && ` · ${niuFacts(selectedTracker)}`}
                   {liveExtra && ` · ${liveExtra}`}
                 </p>
-                {trackerKind === 'niu' && charge.length >= 2 && <BatteryChart samples={charge} clockAhead={clockAhead} />}
+                {chargeHistory.length >= 2
+                  ? <BatteryBars samples={chargeHistory} clockAhead={clockAhead} />
+                  : trackerKind === 'niu' && charge.length >= 2 && <BatteryChart samples={charge} clockAhead={clockAhead} />}
                 {directionsUrl && (
                   <a className="directions-link" href={directionsUrl} target="_blank" rel="noreferrer">
                     {trackerKind === 'itag' ? 'Directions to the car' : 'Directions'}

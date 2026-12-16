@@ -229,6 +229,39 @@ export function panBatteryWindow(window, delta) {
   return { lo: start, hi: end };
 }
 
+export function batteryLevel(value) {
+  const n = Number(value);
+  if (Number.isFinite(n)) return Math.max(0, Math.min(100, n));
+  const word = String(value || '').trim().toLowerCase();
+  if (word === 'full') return 100;
+  if (word === 'medium') return 60;
+  if (word === 'low') return 30;
+  if (word === 'very low') return 10;
+  return null;
+}
+
+export function batteryHistory(sessions) {
+  const samples = [];
+  for (const session of sessions || []) {
+    const raw = Array.isArray(session.batteries) && session.batteries.length
+      ? session.batteries
+      : (session.points || []);
+    for (const point of raw) {
+      const battery = batteryLevel(point?.battery);
+      if (battery == null || !point?.gps_time) continue;
+      samples.push({ gps_time: point.gps_time, battery });
+    }
+  }
+  samples.sort((a, b) => Date.parse(a.gps_time) - Date.parse(b.gps_time));
+  const out = [];
+  for (const sample of samples) {
+    const prev = out[out.length - 1];
+    if (prev && prev.gps_time === sample.gps_time && prev.battery === sample.battery) continue;
+    out.push(sample);
+  }
+  return out;
+}
+
 export function batterySeries(session) {
   if (!session || session.kind === 'park') return [];
   const raw = Array.isArray(session.batteries) && session.batteries.length
@@ -401,12 +434,14 @@ export function buildSessions(points) {
     const endId = lastId || endPoint.id;
     const prev = sessions[sessions.length - 1];
     const prevPoint = prev?.points?.[0];
+    const series = batterySamples(readings);
     if (prev?.kind === 'park' && prevPoint && haversineKm(prevPoint, origin) < MIN_TRIP_KM) {
       const startId = String(prev.id).split('-')[0];
       prev.id = `${startId}-${endId}`;
       prev.end = endIso;
       prev.duration_s = Math.max(0, Math.round((timeMs({ gps_time: endIso }) - timeMs({ gps_time: prev.start })) / 1000));
       prev.point_count += collected;
+      if (series.length) prev.batteries = batterySamples([...(prev.batteries || []), ...series]);
       return;
     }
     sessions.push({
@@ -419,6 +454,7 @@ export function buildSessions(points) {
       duration_s: Math.max(0, Math.round((timeMs(endPoint) - timeMs(origin)) / 1000)),
       point_count: collected,
       points: [publicPoint(origin)],
+      ...(series.length ? { batteries: series } : {}),
     });
   };
 
@@ -455,6 +491,7 @@ export function buildSessions(points) {
         collected += 1;
         lastAt = toIso(point.gps_time);
         lastId = point.id;
+        readings.push(point);
         continue;
       }
       flush();
@@ -502,13 +539,13 @@ export function extendSessions(sessions, point, nowMs = Date.now(), gapMs = SESS
       if (t <= timeMs({ gps_time: last.end })) return sessions;
       if (samePlaceKm <= MIN_TRIP_KM && nowMs - t > gapMs) return sessions;
       const startId = String(last.id).split('-')[0];
-      return [...sessions.slice(0, -1), {
+      return [...sessions.slice(0, -1), appendBattery({
         ...last,
         id: `${startId}-${sample.id}`,
         end: toIso(sample.gps_time),
         duration_s: Math.max(0, Math.round((t - timeMs({ gps_time: last.start })) / 1000)),
         point_count: Number(last.point_count || 1) + 1,
-      }];
+      }, sample)];
     }
     if (samePlaceKm > MIN_TRIP_KM) {
       const gap = t - timeMs({ gps_time: last.end });
