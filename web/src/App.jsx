@@ -1395,10 +1395,40 @@ export default function App() {
   };
   const goTripRef = useRef(goTrip);
   goTripRef.current = goTrip;
+  const goPoint = (delta) => {
+    if (rawList?.length) {
+      if (replaying) {
+        const next = Math.min(rawList.length - 1, Math.max(0, replayIndex + delta));
+        if (next === replayIndex) return;
+        setLiveFollow(false);
+        setPlaying(false);
+        setFrame(next);
+        return;
+      }
+      const i = focusIndex < 0 ? rawList.length - 1 : focusIndex;
+      const next = rawList[i + delta];
+      if (next) focusFix(next);
+      return;
+    }
+    if (replayPoints.length < 2) return;
+    setLiveFollow(false);
+    setPlaying(false);
+    if (!replaying) {
+      setReplaying(true);
+      setFrame(delta > 0 ? 0 : replayPoints.length - 1);
+      return;
+    }
+    const next = Math.min(replayPoints.length - 1, Math.max(0, replayIndex + delta));
+    if (next !== replayIndex) setFrame(next);
+  };
+  const goPointRef = useRef(goPoint);
+  goPointRef.current = goPoint;
 
   useEffect(() => {
     const onKey = (event) => {
-      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+      const vertical = event.key === 'ArrowUp' || event.key === 'ArrowDown';
+      const horizontal = event.key === 'ArrowLeft' || event.key === 'ArrowRight';
+      if (!vertical && !horizontal) return;
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       const target = event.target;
       if (target instanceof HTMLElement) {
@@ -1407,10 +1437,12 @@ export default function App() {
       }
       if (overview) return;
       event.preventDefault();
-      goTripRef.current(event.key === 'ArrowUp' ? -1 : 1);
+      event.stopPropagation();
+      if (vertical) goTripRef.current(event.key === 'ArrowUp' ? -1 : 1);
+      else goPointRef.current(event.key === 'ArrowLeft' ? -1 : 1);
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [overview]);
   const gpsTracker = trackers.find((tracker) => tracker.kind !== 'itag');
   const directionsUrl = !overview && trackerKind !== 'itag' && latestFix
