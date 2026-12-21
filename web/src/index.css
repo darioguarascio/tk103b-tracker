@@ -517,7 +517,10 @@ html, body, #root {
   border-right: 4px solid transparent;
 }
 .session-block.park:not(.selected) { background: rgba(100, 116, 139, 0.16); }
-.session-block.selected { background: rgba(29, 78, 216, 0.18); }
+.session-block.selected {
+  background: rgba(29, 78, 216, 0.18);
+  scroll-margin-block: 8px;
+}
 
 .session-item {
   display: grid;
@@ -1370,6 +1373,10 @@ html, body, #root {
     overflow: visible;
     flex: 1 0 auto;
     min-height: 180px;
+  }
+
+  .events-panel .session-block.selected {
+    scroll-margin-top: 56px;
   }
 
   .events-panel .trip-range input,

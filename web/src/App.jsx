@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import MapView from './MapView';
 import {
   TRACKER_CLOCK_AHEAD_MS,
@@ -43,6 +43,7 @@ import {
   tripColor,
   presetWindow,
 } from './geo';
+import { keepRowInView } from './listScroll';
 
 function toInputValue(iso) {
   if (!iso) return '';
@@ -675,12 +676,15 @@ function TripList({
   kindFilter,
   setKindFilter,
 }) {
-  const pointRowRef = useRef(null);
-  useEffect(() => {
-    const row = pointRowRef.current;
-    if (!row || row.getClientRects().length === 0) return;
-    row.scrollIntoView({ block: 'nearest' });
-  }, [focusId]);
+  const selectedRowRef = useRef(null);
+  useLayoutEffect(() => {
+    const row = selectedRowRef.current;
+    if (!row) return undefined;
+    keepRowInView(row);
+    const observer = new ResizeObserver(() => keepRowInView(row));
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [focusId, selectedId, raw, kindFilter]);
   const listed = [...sessions].reverse().filter((session) => raw || sessionVisible(session, kindFilter));
   const rawSession = raw && listed.length === 1 && listed[0].kind === 'raw' ? listed[0] : null;
   const pointColor = rawSession ? fixAgeScale(rawSession.points) : null;
@@ -777,7 +781,7 @@ function TripList({
           return (
             <div
               key={point.id ?? index}
-              ref={selected ? pointRowRef : null}
+              ref={selected ? selectedRowRef : null}
               className={`session-block ${selected ? 'selected' : ''}`}
               style={{
                 borderRightColor: index === focusIndex - 1
@@ -806,6 +810,7 @@ function TripList({
           return (
             <div
               key={session.id}
+              ref={selectedId === session.id ? selectedRowRef : null}
               className={`session-block ${session.kind === 'park' ? 'park' : ''} ${selectedId === session.id ? 'selected' : ''}`}
               style={{ borderRightColor: color }}
             >
