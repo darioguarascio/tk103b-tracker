@@ -869,6 +869,7 @@ export default function App() {
   const [pushMode, setPushMode] = useState('off');
   const [pushError, setPushError] = useState('');
   const [liveFollow, setLiveFollow] = useState(false);
+  const [centerReplay, setCenterReplay] = useState(true);
   const [rawPoints, setRawPoints] = useState(false);
   const [focusPoint, setFocusPoint] = useState(null);
   const [playing, setPlaying] = useState(false);
@@ -1387,6 +1388,25 @@ export default function App() {
     const next = listedTrips[tripIndex + delta];
     if (next) selectSession(next.id);
   };
+  const goTripRef = useRef(goTrip);
+  goTripRef.current = goTrip;
+
+  useEffect(() => {
+    const onKey = (event) => {
+      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const target = event.target;
+      if (target instanceof HTMLElement) {
+        const tag = target.tagName;
+        if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || target.isContentEditable) return;
+      }
+      if (overview) return;
+      event.preventDefault();
+      goTripRef.current(event.key === 'ArrowUp' ? -1 : 1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [overview]);
   const gpsTracker = trackers.find((tracker) => tracker.kind !== 'itag');
   const directionsUrl = !overview && trackerKind !== 'itag' && latestFix
     ? mapsDirectionsUrl(latestFix.lat, latestFix.lng)
@@ -1604,12 +1624,13 @@ export default function App() {
               replaying,
             }}
             isLive={!overview && markerLive}
-            followEnabled={!overview && (liveFollow || playing)}
+            followEnabled={!overview && (liveFollow || (replaying && centerReplay))}
             places={places}
             onSelectPlace={openTracker}
             onUserMove={() => {
               setLiveFollow(false);
               setPlaying(false);
+              if (replaying) setCenterReplay(false);
             }}
             onRecenter={toggleFollow}
             onSelectSession={selectSession}
@@ -1764,6 +1785,14 @@ export default function App() {
                     setFrame(Number(e.target.value));
                   }}
                 />
+                <button
+                  type="button"
+                  className={`follow-toggle ${centerReplay ? 'active' : ''}`}
+                  aria-pressed={centerReplay}
+                  onClick={() => setCenterReplay((on) => !on)}
+                >
+                  {centerReplay ? 'Centering' : 'Center'}
+                </button>
                 <span className="stat frame-counter">
                   {replayPoint
                     ? [
