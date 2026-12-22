@@ -20,11 +20,6 @@ const REFERENCE_ZOOM = 13;
 const STREET_ZOOM = 16;
 const OSM_MAX_ZOOM = 19;
 
-function referenceZoom(zoom) {
-  if (zoom < 11) return 12;
-  return Math.min(zoom, REFERENCE_ZOOM);
-}
-
 function normalizeHeading(angle) {
   const n = Number(angle);
   if (!Number.isFinite(n)) return null;
@@ -786,7 +781,7 @@ export default function MapView({
     if (!map || !marker) return;
     const latLng = marker.getLatLng();
     suppressPanRef.current = true;
-    map.setView(latLng, referenceZoom(map.getZoom()), { animate: true });
+    map.setView(latLng, map.getZoom(), { animate: true });
     map.once('moveend', () => { suppressPanRef.current = false; });
   };
 
@@ -813,7 +808,7 @@ export default function MapView({
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
       fittedTokenRef.current = fitRequest.token;
       suppressPanRef.current = true;
-      map.setView([lat, lng], Math.min(map.getMaxZoom(), Math.max(map.getZoom(), STREET_ZOOM)));
+      map.setView([lat, lng], map.getZoom());
       map.once('moveend', () => { suppressPanRef.current = false; });
       setTimeout(() => map.invalidateSize(), 50);
       return;
