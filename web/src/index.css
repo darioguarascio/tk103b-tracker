@@ -469,6 +469,21 @@ html, body, #root {
   letter-spacing: 0.04em;
 }
 
+.trip-range label.trip-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.trip-range input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+}
+
 .trip-range input,
 .trip-range select {
   background: var(--bg);
@@ -1384,6 +1399,16 @@ html, body, #root {
   .events-panel .session-item {
     min-height: 44px;
     font-size: 16px;
+  }
+
+  .events-panel .trip-range input[type="checkbox"] {
+    min-height: 18px;
+    width: 18px;
+    height: 18px;
+  }
+
+  .events-panel .trip-check {
+    min-height: 44px;
   }
 
   .events-panel .fleet-filters {

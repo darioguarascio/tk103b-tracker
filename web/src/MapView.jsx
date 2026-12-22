@@ -536,7 +536,7 @@ function addFixDots(layer, points, activePointId, clockAhead, onPick, revealUnti
   selectedDots.forEach((dot) => dot.addTo(layer));
 }
 
-function drawSessions(layer, sessions, activeId, revealUntil, onSelect, current, replaying, onPickPoint, activePointId, clockAhead, map, spiderIds, onSpider) {
+function drawSessions(layer, sessions, activeId, revealUntil, onSelect, current, replaying, onPickPoint, activePointId, clockAhead, map, spiderIds, onSpider, connectPath) {
   layer.clearLayers();
   const session = (sessions || []).find((s) => s.id === activeId);
   if (!session) return;
@@ -544,6 +544,11 @@ function drawSessions(layer, sessions, activeId, revealUntil, onSelect, current,
   const select = () => onSelect?.(session.id);
   const points = session.points || [];
   if (session.kind === 'raw') {
+    if (connectPath) {
+      const { traveled, rest } = splitRevealed(points, revealUntil);
+      addLine(layer, rest, { color: '#64748b', weight: 3, opacity: 0.35 });
+      addLine(layer, traveled, { color: '#334155', weight: 4, opacity: 0.8 });
+    }
     addFixDots(layer, points, activePointId, clockAhead, onPickPoint, revealUntil, map, spiderIds, onSpider);
     return;
   }
@@ -588,6 +593,7 @@ export default function MapView({
   onSelectPoint,
   activePointId,
   clockAhead = 0,
+  connectPath = false,
 }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
@@ -702,6 +708,7 @@ export default function MapView({
           fixSpiderRef.current = members.map((member) => member.id);
           draw();
         },
+        connectPath,
       );
     };
     draw();
@@ -711,7 +718,7 @@ export default function MapView({
     };
     map.on('zoomend', onZoom);
     return () => map.off('zoomend', onZoom);
-  }, [sessions, activeSessionId, revealUntil, places, current?.lat, current?.lng, current?.replaying, activePointId, clockAhead]);
+  }, [sessions, activeSessionId, revealUntil, places, current?.lat, current?.lng, current?.replaying, activePointId, clockAhead, connectPath]);
 
   useEffect(() => {
     const map = mapRef.current;

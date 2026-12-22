@@ -663,6 +663,8 @@ function TripList({
   kind,
   raw,
   setRaw,
+  connectPath,
+  setConnectPath,
   from,
   setFrom,
   to,
@@ -724,6 +726,16 @@ function TripList({
               <option value="grouped">Stops</option>
               <option value="raw">All points</option>
             </select>
+          </label>
+        )}
+        {raw && (
+          <label className="trip-check">
+            <input
+              type="checkbox"
+              checked={connectPath}
+              onChange={(e) => setConnectPath(e.target.checked)}
+            />
+            Connect path
           </label>
         )}
         {!raw && (
@@ -876,6 +888,7 @@ export default function App() {
   const [liveFollow, setLiveFollow] = useState(false);
   const [centerReplay, setCenterReplay] = useState(true);
   const [rawPoints, setRawPoints] = useState(false);
+  const [connectPath, setConnectPath] = useState(false);
   const [focusPoint, setFocusPoint] = useState(null);
   const [playing, setPlaying] = useState(false);
   const [replaying, setReplaying] = useState(false);
@@ -1346,6 +1359,8 @@ export default function App() {
     kind: trackerKind,
     raw: rawPoints,
     setRaw,
+    connectPath,
+    setConnectPath,
     from,
     setFrom,
     to,
@@ -1674,6 +1689,7 @@ export default function App() {
             onSelectPoint={(point) => focusFix(point, { keepView: true })}
             activePointId={focusPoint?.id}
             clockAhead={clockAhead}
+            connectPath={rawPoints && connectPath}
           />
         </div>
 
